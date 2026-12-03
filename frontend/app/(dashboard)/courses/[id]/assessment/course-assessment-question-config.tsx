@@ -184,8 +184,8 @@ function ConfigureQuestionsDialog({
       <p className="text-sm text-muted-foreground">
         {coWiseOnly ? (
           <>
-            Decide how many marks each course outcome is worth in the{" "}
-            {label.toLowerCase()}. Section teachers will enter marks per CO directly.
+            Decide how many marks each course outcome is worth in the {label}. Section teachers
+            will enter marks per CO directly.
           </>
         ) : (
           <>
@@ -480,6 +480,8 @@ export function QuestionConfigCard({
     },
   })
   const isLab = course?.course_type === "LAB"
+  // FYDP (thesis/defense) courses: marks per CO, entered per student, no exam questions.
+  const isThesis = course?.course_type === "THESIS_DEFENSE"
 
   const { data: offerings = [], isLoading } = useQuery({
     queryKey: queryKeys.sectionOfferings.byCourse(courseId),
@@ -507,13 +509,17 @@ export function QuestionConfigCard({
     <PermissionGate permission="assessment.configure">
       <Card>
         <CardHeader>
-          <CardTitle>{isLab ? "Lab Final Configuration" : "Question Configuration"}</CardTitle>
+          <CardTitle>
+            {isLab ? "Lab Final Configuration" : isThesis ? "FYDP Marks Configuration" : "Question Configuration"}
+          </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           <p className="text-sm text-muted-foreground">
             {isLab
               ? "Set the CO-wise marks for the Lab Final once at the course level — the same configuration is applied to all sections automatically. Section teachers enter marks per CO."
-              : "Configure exam questions once at the course level — the same questions are applied to all sections automatically."}
+              : isThesis
+                ? "Set how many marks each CO carries in the FYDP once at the course level — the same configuration is applied to all sections automatically. Section teachers enter each student's marks per CO."
+                : "Configure exam questions once at the course level — the same questions are applied to all sections automatically."}
           </p>
           {isLoading ? (
             <div className="flex gap-3">
@@ -535,6 +541,15 @@ export function QuestionConfigCard({
                     coWiseOnly
                     courseOutcomes={courseOutcomes}
                     totalMarks={labFinalTotalMarks}
+                  />
+                ) : isThesis ? (
+                  <CourseExamConfig
+                    offeringIds={offeringIds}
+                    examType="FINAL"
+                    examLabel="FYDP"
+                    coWiseOnly
+                    courseOutcomes={courseOutcomes}
+                    totalMarks={0}
                   />
                 ) : (
                   <>

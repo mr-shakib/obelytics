@@ -1120,6 +1120,10 @@ async def _assert_section_teacher(session: AsyncSession, section_offering_id: UU
         raise MarksheetSectionTeacherScopeError()
 
 
+# Course types marked once per CO with no mid-term: the report shows one marks grid.
+_FINAL_ONLY_LABEL = {"LAB": "LAB FINAL", "THESIS_DEFENSE": "FYDP"}
+
+
 class MarksheetService:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
@@ -1713,6 +1717,10 @@ class MarksheetService:
             po_results = []
             for po_id, po_ents in po_entries.items():
                 contributing_co_ids = {e.course_outcome_id for e in po_ents if e.course_outcome_id in co_max_marks}
+                if not contributing_co_ids:
+                    # Mapped, but none of its COs was marked in this offering (e.g. an FYDP
+                    # term marks only some of the course's COs): no data, not 0%.
+                    continue
                 total_obtained = sum(
                     (co_obtained.get(co_id, Decimal("0")) for co_id in contributing_co_ids),
                     Decimal("0"),
@@ -1976,6 +1984,7 @@ class MarksheetService:
             },
             "roster": roster,
             "is_lab": info.course_type == "LAB",
+            "final_only_label": _FINAL_ONLY_LABEL.get(info.course_type),
             "mid_grid": mid_grid,
             "final_grid": final_grid,
             "attainment": attainment,
@@ -2053,6 +2062,7 @@ class MarksheetService:
             },
             "sections": sections,
             "is_lab": first.course_type == "LAB",
+            "final_only_label": _FINAL_ONLY_LABEL.get(first.course_type),
             "org": {
                 "name": org.name if org else "",
                 "short_name": org.short_name if org else "",

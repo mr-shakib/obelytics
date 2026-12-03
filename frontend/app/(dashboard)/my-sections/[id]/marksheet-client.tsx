@@ -103,7 +103,9 @@ export function MarksheetClient({ sectionOfferingId }: Props) {
     enabled: !!offering,
   })
   const isLab = course?.course_type === "LAB"
-  const finalLabel = isLab ? "Lab Final" : "Final Exam"
+  // FYDP (thesis/defense) courses are marked once per CO, like a lab final: no mid-term.
+  const isThesis = course?.course_type === "THESIS_DEFENSE"
+  const finalLabel = isLab ? "Lab Final" : isThesis ? "FYDP Marks" : "Final Exam"
 
   const isMyModule = canManageCurriculum || myModuleAssignments.some((a) => a.course_id === offering?.course_id)
 
@@ -157,7 +159,9 @@ export function MarksheetClient({ sectionOfferingId }: Props) {
   const hasMidMarks = midQuestions.length > 0
   const hasFinalMarks = finalQuestions.length > 0
   // Lab courses only have the Lab Final (stored as FINAL) — no mid term exam.
-  const hasRequiredMarks = isLab ? hasFinalMarks : hasMidMarks && hasFinalMarks
+  const hasRequiredMarks = isLab || isThesis ? hasFinalMarks : hasMidMarks && hasFinalMarks
+  // A thesis course keeps a Mid Term tab only if it already has mid-term questions.
+  const showMid = !isLab && !(isThesis && !hasMidMarks)
   const endReportSubmitted = endReport?.status === "SUBMITTED"
   const canSubmitToML = canSubmit && result?.status === "DRAFT" && hasRequiredMarks && !endReportSubmitted
   const endReportExists = endReport && endReport.id !== "00000000-0000-0000-0000-000000000000"
@@ -251,7 +255,9 @@ export function MarksheetClient({ sectionOfferingId }: Props) {
               <div className="text-xs text-muted-foreground max-w-48">
                 {isLab
                   ? "Enter Lab Final marks before submitting"
-                  : "Enter both MID and FINAL marks before submitting"}
+                  : isThesis
+                    ? "Enter FYDP marks before submitting"
+                    : "Enter both MID and FINAL marks before submitting"}
               </div>
             )}
             <Button variant="outline" size="sm" nativeButton={false} render={<Link href="/my-sections" />}>
@@ -286,7 +292,7 @@ export function MarksheetClient({ sectionOfferingId }: Props) {
       <Tabs defaultValue="roster">
         <TabsList>
           <TabsTrigger value="roster">Students</TabsTrigger>
-          {!isLab && <TabsTrigger value="MID">Mid Term</TabsTrigger>}
+          {showMid && <TabsTrigger value="MID">Mid Term</TabsTrigger>}
           <TabsTrigger value="FINAL">{finalLabel}</TabsTrigger>
           <TabsTrigger value="marks-co-po">Marks vs CO/PO</TabsTrigger>
           <TabsTrigger value="attainment">CO/PO Attainment</TabsTrigger>
@@ -296,14 +302,14 @@ export function MarksheetClient({ sectionOfferingId }: Props) {
           <RosterPanel sectionOfferingId={sectionOfferingId} locked={isLocked} />
         </TabsContent>
 
-        {!isLab && (
+        {showMid && (
           <TabsContent value="MID" className="mt-4">
             <ExamGrid sectionOfferingId={sectionOfferingId} examType="MID" courseOutcomes={courseOutcomes} locked={isLocked} />
           </TabsContent>
         )}
 
         <TabsContent value="FINAL" className="mt-4">
-          <ExamGrid sectionOfferingId={sectionOfferingId} examType="FINAL" examLabel={finalLabel} coWise={isLab} courseOutcomes={courseOutcomes} locked={isLocked} />
+          <ExamGrid sectionOfferingId={sectionOfferingId} examType="FINAL" examLabel={finalLabel} coWise={isLab || isThesis} courseOutcomes={courseOutcomes} locked={isLocked} />
         </TabsContent>
 
         <TabsContent value="marks-co-po" className="mt-4">
