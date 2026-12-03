@@ -16,7 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { LanguageToggle } from "@/components/shared/language-toggle"
 import { useI18n } from "@/lib/i18n"
 
-const STUDENT_NAV = ["/my-curriculum", "/my-courses", "/my-results", "/my-skills", "/my-profile"]
+const STUDENT_NAV = ["/my-curriculum", "/my-courses", "/my-results", "/my-skills", "/my-fydp", "/my-profile"]
 
 export default function StudentLayout({ children }: { children: React.ReactNode }) {
   const { t } = useI18n()

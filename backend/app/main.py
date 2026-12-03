@@ -21,6 +21,7 @@ from app.modules.copilot.router import router as copilot_router
 from app.modules.cqi.router import router as cqi_router
 from app.modules.curriculum.router import router as curriculum_router
 from app.modules.evidence.router import router as evidence_router
+from app.modules.fydp.router import router as fydp_router
 from app.modules.iam.router.admin_router import router as admin_router
 from app.modules.iam.router.auth_router import router as auth_router
 from app.modules.iam.router.role_router import router as role_router
@@ -123,6 +124,7 @@ def create_app() -> FastAPI:
     app.include_router(workforce_router, prefix=settings.API_V1_PREFIX)
     app.include_router(improvement_router, prefix=settings.API_V1_PREFIX)
     app.include_router(evidence_router, prefix=settings.API_V1_PREFIX)
+    app.include_router(fydp_router, prefix=settings.API_V1_PREFIX)
     app.include_router(mcp_router, prefix=settings.API_V1_PREFIX)
     app.include_router(live_docs_router, prefix=settings.API_V1_PREFIX)
 

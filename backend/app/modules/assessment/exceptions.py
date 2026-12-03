@@ -154,6 +154,15 @@ class MarksheetModuleLeaderScopeError(HTTPException):
         )
 
 
+class MarksheetFromFYDPError(HTTPException):
+    def __init__(self):
+        super().__init__(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="These marks come from the FYDP boards. Change them on the group's FYDP page, "
+            "then compile the offering again.",
+        )
+
+
 class MarksheetLockedError(HTTPException):
     def __init__(self):
         super().__init__(

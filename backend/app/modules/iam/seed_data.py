@@ -92,6 +92,10 @@ ALL_PERMISSIONS: list[dict] = [
     {"code": "accreditation.manage",          "module": "accreditation","description": "Manage accreditation cycles, criteria, and mappings"},
     # ── Approval ──────────────────────────────────────────────────────────────
     {"code": "approval.inbox.read",           "module": "approval",     "description": "View approval inbox and add review comments"},
+    # ── FYDP (Final Year Design Project) ──────────────────────────────────────
+    {"code": "fydp.read",                     "module": "fydp",         "description": "View all FYDP groups, boards and progress in your programs"},
+    {"code": "fydp.manage",                   "module": "fydp",         "description": "Run the FYDP: groups, supervisors, boards, phase decisions, result compilation"},
+    {"code": "fydp.evaluate",                 "module": "fydp",         "description": "Supervise or examine the FYDP groups you are assigned to"},
     # ── Student self-service ──────────────────────────────────────────────────
     {"code": "student.profile.read.own",      "module": "iam",          "description": "View own student profile"},
     {"code": "student.curriculum.read.own",   "module": "curriculum",   "description": "View own enrolled curriculum"},
@@ -100,6 +104,7 @@ ALL_PERMISSIONS: list[dict] = [
     {"code": "student.co.read.own",           "module": "obe",          "description": "View COs for own courses"},
     {"code": "student.marks.read.own",        "module": "assessment",   "description": "View own published marks"},
     {"code": "student.result.read.own",       "module": "assessment",   "description": "View own published results"},
+    {"code": "student.fydp.own",              "module": "fydp",         "description": "View own FYDP group and submit deliverable links"},
     # ── Notifications ─────────────────────────────────────────────────────────
     {"code": "notification.read.own",         "module": "notification", "description": "View and manage own notifications"},
 ]
@@ -109,6 +114,8 @@ _PC = "Program Coordinator"
 _ML = "Module Leader"
 _ST = "Section Teacher"
 _S  = "Student"
+_FC = "FYDP Committee"
+_EE = "External Examiner"
 
 ROLES: list[dict] = [
     {
@@ -143,6 +150,7 @@ ROLES: list[dict] = [
             "report.co.generate", "report.assessment.generate",
             "accreditation.read",
             "approval.inbox.read",
+            "fydp.evaluate",
             "notification.read.own",
         ],
     },
@@ -162,6 +170,7 @@ ROLES: list[dict] = [
             "cqi.read",
             "integrity.read", "integrity.manage",
             "approval.inbox.read",
+            "fydp.evaluate",
             "notification.read.own",
         ],
     },
@@ -176,6 +185,25 @@ ROLES: list[dict] = [
             "student.co.read.own",
             "student.marks.read.own",
             "student.result.read.own",
+            "student.fydp.own",
+            "notification.read.own",
+        ],
+    },
+    {
+        "name": _FC,
+        "description": "Runs the Final Year Design Project: groups, boards, decisions, results",
+        "permissions": [
+            "program.read", "curriculum.read", "po.read", "co.read", "mapping.co_po.read",
+            "assessment.read", "attainment.read",
+            "fydp.read", "fydp.manage", "fydp.evaluate",
+            "notification.read.own",
+        ],
+    },
+    {
+        "name": _EE,
+        "description": "Examines the FYDP final defenses they are assigned to",
+        "permissions": [
+            "fydp.evaluate",
             "notification.read.own",
         ],
     },

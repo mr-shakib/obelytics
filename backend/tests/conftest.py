@@ -68,6 +68,20 @@ from app.modules.evidence.models import (  # noqa: F401
     ReferenceDocument,
     ReferencePassage,
 )
+from app.modules.fydp.models import (  # noqa: F401
+    FYDPAttempt,
+    FYDPBoard,
+    FYDPBoardMember,
+    FYDPCompiledAssessment,
+    FYDPDeliverable,
+    FYDPGroup,
+    FYDPGroupMember,
+    FYDPMark,
+    FYDPPolicy,
+    FYDPReadinessCheck,
+    FYDPResearchOutput,
+    FYDPSupervisionMeeting,
+)
 from app.modules.iam.models import (  # noqa: F401
     PasswordCredential,
     Permission,
@@ -143,6 +157,7 @@ _SCHEMAS = [
     "events", "iam", "org", "config", "curriculum", "obe",
     "assessment", "attainment", "approval", "notification",
     "audit", "accreditation", "reporting", "copilot", "cqi", "integrity", "ai",
+    "fydp",
 ]
 
 

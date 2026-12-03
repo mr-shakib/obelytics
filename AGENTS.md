@@ -58,7 +58,7 @@ Full setup guide: `SETUP.md`
 ```
 backend/app/
 ├── core/           # config, database, security, redis, storage, middleware
-├── modules/        # domain modules (iam, org, curriculum, obe, assessment, attainment, approval, audit, notification, reporting, accreditation, ref_data, cqi, copilot, integrity, ai, authoring, workforce, improvement, evidence, mcp, live_docs)
+├── modules/        # domain modules (iam, org, curriculum, obe, assessment, attainment, approval, audit, notification, reporting, accreditation, ref_data, cqi, copilot, integrity, ai, authoring, workforce, improvement, evidence, mcp, live_docs, fydp)
 ├── shared/         # shared infra (events/outbox)
 └── workers/        # arq background worker (reports, integrity reading/audits)
 ```
@@ -67,7 +67,7 @@ backend/app/
 - Config: `app/core/config.py` — pydantic-settings, reads `.env`
 - DB: async SQLAlchemy with asyncpg; sync URL uses psycopg2 (for Alembic)
 - API prefix: `/api/v1`
-- 17 Postgres schemas: `config`, `iam`, `org`, `curriculum`, `obe`, `assessment`, `attainment`, `approval`, `notification`, `events`, `audit`, `accreditation`, `reporting`, `copilot`, `cqi`, `integrity`, `ai`
+- 18 Postgres schemas: `config`, `iam`, `org`, `curriculum`, `obe`, `assessment`, `attainment`, `approval`, `notification`, `events`, `audit`, `accreditation`, `reporting`, `copilot`, `cqi`, `integrity`, `ai`, `fydp`
 
 ### Frontend structure
 
@@ -106,7 +106,7 @@ frontend/
 
 ## Migrations
 
-- Sequential naming: `0001_description.py` through `0063_...`
+- Sequential naming: `0001_description.py` through `0065_...`
 - Auto-generate from model changes: `alembic revision --autogenerate -m "what changed"`
 - Always review generated file in `migrations/versions/` before applying
 - Run from `backend/` with venv activated
@@ -128,6 +128,10 @@ Every model call goes through the AI gateway (`backend/app/modules/ai/`): it pic
 The integrity auditor (`backend/app/modules/integrity/`) reads papers and runs audits as background jobs: in development they run in the API process (`INTEGRITY_JOB_RUNNER=inline`); in production the arq worker runs them. `scripts/integrity_gold_set.py` builds and scores the faculty gold set — keep its inputs and outputs in `private/`.
 
 `docs/ai-congress/strategy/` is local-only and gitignored. Never commit it; this repo is public. Task status lives in `docs/ai-congress/strategy/00_TRACKER.md` (local).
+
+## FYDP (Final Year Design Project)
+
+`backend/app/modules/fydp/` runs the department's FYDP guidebook: groups, the five checkpoints (proposal, Title Defense, Phase-I, Pre-Defense, Final Defense), boards, per-CO marks from supervisor and examiner, deliverables, supervision follow-ups and the Pre-Defense readiness check. The guidebook's rules are data in `guidebook.py` (v2.1) and are stored per organization as a policy; the gates in `gates.py` are pure functions. Decided marks reach OBE attainment through `obe_link.py`, never by writing attainment directly. See `docs/fydp.md`. The guidebook PDF is an official university document: it lives in `private/`.
 
 ## FYDP marks
 

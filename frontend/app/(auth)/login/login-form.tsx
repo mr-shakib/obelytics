@@ -15,7 +15,7 @@ import { Card, CardContent, CardFooter } from "@/components/ui/card"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { loginApi } from "@/lib/api/auth"
 import { useAuthStore } from "@/lib/stores/auth-store"
-import { isSectionTeacherView } from "@/lib/navigation"
+import { isFydpFocusView, isSectionTeacherView } from "@/lib/navigation"
 import { type Dictionary, useI18n } from "@/lib/i18n"
 
 const schema = (t: Dictionary) => z.object({
@@ -47,7 +47,11 @@ export function LoginForm() {
       setAuth(access_token, user, { permissions, scope, offering_ids })
 
       const isStudent = !!user.linked_student_id
-      const home = isStudent ? "/my-results" : isSectionTeacherView(permissions) ? "/my-sections" : "/overview"
+      const home = isStudent
+        ? "/my-results"
+        : isSectionTeacherView(permissions)
+          ? "/my-sections"
+          : isFydpFocusView(permissions) ? "/fydp" : "/overview"
       const next = searchParams.get("next")
       router.push(!next || next === "/overview" || next === "/" ? home : next)
     } catch (err) {

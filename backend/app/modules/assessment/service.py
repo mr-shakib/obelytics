@@ -28,6 +28,7 @@ from app.modules.assessment.exceptions import (
     MarkConflictError,
     MarkImmutableError,
     MarkNotFoundError,
+    MarksheetFromFYDPError,
     MarksheetLockedError,
     MarksheetQuestionNotFoundError,
     MarksheetSectionTeacherScopeError,
@@ -94,6 +95,7 @@ from app.modules.curriculum.repository import (
     SectionOfferingRepository,
 )
 from app.modules.curriculum.service import _assert_module_leader
+from app.modules.fydp.models import FYDPCompiledQuestion
 from app.modules.iam.models import User
 from app.modules.obe.models import COPOMappingEntry, COPOMappingSet, CourseOutcome, ProgramOutcome
 from app.modules.org.models import Department, Program
@@ -1138,6 +1140,20 @@ class MarksheetService:
         if pub is not None and pub.organization_id == org_id and pub.status != "DRAFT":
             raise MarksheetLockedError()
 
+    async def _from_fydp(self, offering_id: UUID) -> bool:
+        """Whether the FYDP module wrote this offering's marksheet from its boards' marks."""
+        row = await self._session.execute(
+            select(FYDPCompiledQuestion.id)
+            .where(FYDPCompiledQuestion.section_offering_id == offering_id)
+            .limit(1)
+        )
+        return row.first() is not None
+
+    async def _assert_not_from_fydp(self, offering_id: UUID) -> None:
+        # Editing it here would make the published result differ from the board's marks.
+        if await self._from_fydp(offering_id):
+            raise MarksheetFromFYDPError()
+
     async def _assert_bloom_levels_in_org(
         self, items: list[MarksheetQuestionInput], org_id: UUID
     ) -> None:
@@ -1174,6 +1190,7 @@ class MarksheetService:
         if acting_user_id is not None:
             await _assert_section_teacher(self._session, offering_id, acting_user_id)
         await self._assert_not_locked(offering_id, org_id)
+        await self._assert_not_from_fydp(offering_id)
         await self._assert_bloom_levels_in_org(items, org_id)
 
         existing = await self._question_repo.list_by_offering(offering_id, exam_type)
@@ -1261,6 +1278,7 @@ class MarksheetService:
             exam_type=exam_type,
             questions=[MarksheetQuestionResponse.model_validate(q) for q in questions],
             students=students,
+            from_fydp=await self._from_fydp(offering_id),
         )
 
     async def upsert_mark(
@@ -1277,6 +1295,7 @@ class MarksheetService:
         if acting_user_id is not None:
             await _assert_section_teacher(self._session, question.section_offering_id, acting_user_id)
         await self._assert_not_locked(question.section_offering_id, org_id)
+        await self._assert_not_from_fydp(question.section_offering_id)
         await _assert_term_active(self._session, question.section_offering_id)
 
         enrollment = await self._enrollment_repo.get_by_id(body.student_enrollment_id, org_id)

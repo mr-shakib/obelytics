@@ -369,6 +369,8 @@ class MarksheetGridResponse(BaseModel):
     exam_type: str
     questions: list[MarksheetQuestionResponse]
     students: list[MarksheetStudentRow]
+    # Written by compiling FYDP marks: read-only here, changed on the FYDP page.
+    from_fydp: bool = False
 
 
 class COAttainmentPreview(BaseModel):

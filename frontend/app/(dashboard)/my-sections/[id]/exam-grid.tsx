@@ -55,6 +55,8 @@ type GridResponse = {
   exam_type: string
   questions: MarksheetQuestion[]
   students: StudentRow[]
+  /** Written by compiling FYDP marks: read-only here, changed on the FYDP page. */
+  from_fydp?: boolean
 }
 
 type CellState = {
@@ -92,7 +94,7 @@ function questionImportHeaders(question: MarksheetQuestion) {
 
 export function ExamGrid({ sectionOfferingId, examType, examLabel, coWise, courseOutcomes, locked, uploadSlot }: Props) {
   const qc = useQueryClient()
-  const canEnterMarks = useHasAnyPermission(["marks.enter"]) && !locked
+  const mayEnterMarks = useHasAnyPermission(["marks.enter"]) && !locked
   const label = examLabel ?? EXAM_LABEL[examType] ?? examType
 
   const [cells, setCells] = useState<Map<string, CellState>>(new Map())
@@ -119,6 +121,8 @@ export function ExamGrid({ sectionOfferingId, examType, examLabel, coWise, cours
       return (data as unknown) as GridResponse
     },
   })
+  const fromFydp = grid?.from_fydp === true
+  const canEnterMarks = mayEnterMarks && !fromFydp
 
   // Initialize local cell/absent state from grid data
   useEffect(() => {
@@ -355,7 +359,7 @@ export function ExamGrid({ sectionOfferingId, examType, examLabel, coWise, cours
         <p className="text-sm text-muted-foreground">
           {questions.length > 0
             ? coWise
-              ? `${questions.length} CO${questions.length === 1 ? "" : "s"} · ${totalMaxMarks} total marks — enter marks per CO`
+              ? `${mappedCoCount || questions.length} CO${(mappedCoCount || questions.length) === 1 ? "" : "s"} · ${totalMaxMarks} total marks${fromFydp ? "" : " — enter marks per CO"}`
               : `${questions.length} question${questions.length === 1 ? "" : "s"} · ${totalMaxMarks} total marks · ${mappedCoCount} CO${mappedCoCount === 1 ? "" : "s"} mapped`
             : `No ${coWise ? "CO-wise marks" : "questions"} configured for this ${coWise ? "assessment" : "exam"} yet.`}
         </p>
@@ -396,7 +400,13 @@ export function ExamGrid({ sectionOfferingId, examType, examLabel, coWise, cours
             </Button>
           </div>
         ) : (
-          locked && <span className="text-sm text-muted-foreground">Locked</span>
+          fromFydp ? (
+            <span className="max-w-sm text-right text-sm text-muted-foreground">
+              From the FYDP boards. Change marks on the group&apos;s FYDP page, then compile again.
+            </span>
+          ) : (
+            locked && <span className="text-sm text-muted-foreground">Locked</span>
+          )
         )}
       </div>
 

@@ -31,6 +31,7 @@ import {
   ScanSearch,
   Presentation,
   Cpu,
+  FolderKanban,
 } from "lucide-react"
 import type { LucideIcon } from "lucide-react"
 
@@ -72,6 +73,7 @@ export const NAV_ITEMS: NavItem[] = [
   // Assessment
   { label: "My Sections", href: "/my-sections", icon: FileSpreadsheet, permission: "marks.enter", group: "Assessment" },
   { label: "Assessment Integrity", href: "/integrity", icon: ScanSearch, permission: "integrity.read", group: "Assessment" },
+  { label: "FYDP", href: "/fydp", icon: FolderKanban, permission: ["fydp.read", "fydp.manage", "fydp.evaluate"], group: "Assessment" },
   { label: "Result Submissions", href: "/result-submissions", icon: FileCheck2, permission: ["result.approve.ml", "result.approve.pc", "result.publish"], group: "Assessment" },
   { label: "Students", href: "/students", icon: IdCard, permission: "assessment.configure", group: "Assessment" },
   // Hidden for now: the real workflow never uses these admin pages directly —
@@ -122,7 +124,19 @@ export function canViewNavItem(item: NavItem, permissions: string[]) {
 // Section Teachers get a focused workspace: their assigned sections (cards,
 // with marks entry + attainment) plus approvals/notifications — not the full
 // curriculum/assessment management nav that PCs and Module Leaders see.
-const SECTION_TEACHER_NAV_HREFS = ["/my-sections", "/integrity", "/students", "/notifications"]
+const SECTION_TEACHER_NAV_HREFS = ["/my-sections", "/fydp", "/integrity", "/students", "/notifications"]
+
+// Accounts that only work on the Final Year Design Project — an external examiner,
+// or a committee member with no teaching role — get the FYDP workspace alone.
+const FYDP_FOCUS_NAV_HREFS = ["/fydp", "/notifications"]
+
+export function isFydpFocusView(permissions: string[]) {
+  return (
+    (permissions.includes("fydp.evaluate") || permissions.includes("fydp.manage")) &&
+    !permissions.includes("marks.enter") &&
+    !permissions.includes("curriculum.create")
+  )
+}
 
 export function isSectionTeacherView(permissions: string[]) {
   return (
@@ -135,6 +149,9 @@ export function isSectionTeacherView(permissions: string[]) {
 export function getVisibleNavItems(permissions: string[]): NavItem[] {
   if (isSectionTeacherView(permissions)) {
     return NAV_ITEMS.filter((item) => SECTION_TEACHER_NAV_HREFS.includes(item.href))
+  }
+  if (isFydpFocusView(permissions)) {
+    return NAV_ITEMS.filter((item) => FYDP_FOCUS_NAV_HREFS.includes(item.href))
   }
   return NAV_ITEMS.filter((item) => canViewNavItem(item, permissions))
 }
