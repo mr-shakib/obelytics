@@ -1,5 +1,5 @@
 from decimal import Decimal
-from typing import Optional
+from typing import Literal, Optional
 from uuid import UUID
 from datetime import datetime
 
@@ -476,3 +476,70 @@ class CourseEndReportResponse(BaseModel):
     updated_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+# ── FYDP marks upload ─────────────────────────────────────────────────────────
+
+class FydpImportTerm(BaseModel):
+    id: UUID
+    name: str
+    status: str
+    sections: int
+
+
+class FydpImportColumn(BaseModel):
+    code: str
+    header: str
+    # Full marks written in the file's header, if any, and the course's setup.
+    file_full_marks: Optional[Decimal] = None
+    full_marks: Optional[Decimal] = None
+
+
+class FydpImportSection(BaseModel):
+    section_offering_id: UUID
+    section_name: str
+    enrolled: int
+    in_file: int
+    marks_to_save: int
+    editable: bool
+    reason: Optional[str] = None
+
+
+class FydpImportRow(BaseModel):
+    sheet: str
+    row: int
+    student_id: str
+    name: Optional[str] = None
+    section_name: Optional[str] = None
+    # By CO code: the mark as text, "A" for absent, "" when the cell is empty.
+    marks: dict[str, str]
+    status: Literal["ok", "skipped", "unknown"]
+    note: Optional[str] = None
+
+
+class FydpImportPreview(BaseModel):
+    course_code: str
+    course_title: str
+    term_name: str
+    columns: list[FydpImportColumn]
+    sections: list[FydpImportSection]
+    rows: list[FydpImportRow]
+    # Errors block the upload; warnings do not.
+    errors: list[str]
+    warnings: list[str]
+    # Enrolled students (in sections this upload may change) with no row in the file.
+    missing_students: list[str]
+    sheets_read: list[str]
+    ignored_headers: list[str]
+    # True when the course has no FYDP marks set up and the file's headers will set them.
+    sets_up_columns: bool
+    marks_to_save: int
+    students_to_update: int
+    can_import: bool
+
+
+class FydpImportResult(BaseModel):
+    marks_saved: int
+    students: int
+    sections: list[str]
+    set_up_columns: bool

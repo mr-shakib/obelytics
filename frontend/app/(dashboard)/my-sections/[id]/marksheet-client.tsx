@@ -20,6 +20,7 @@ import { AttainmentPanel } from "./attainment-panel"
 import { MarksCoPoPanel } from "./marks-co-po-panel"
 import { RosterPanel } from "./roster-panel"
 import { QuestionConfigCard } from "@/app/(dashboard)/courses/[id]/assessment/course-assessment-question-config"
+import { FydpMarksUploadDialog } from "@/components/courses/fydp-marks-upload-dialog"
 
 type MySection = {
   section_offering_id: string
@@ -286,7 +287,11 @@ export function MarksheetClient({ sectionOfferingId }: Props) {
       )}
 
       {offering && isMyModule && (
-        <QuestionConfigCard courseId={offering.course_id} curriculumId={offering.curriculum_id} />
+        <QuestionConfigCard
+          courseId={offering.course_id}
+          curriculumId={offering.curriculum_id}
+          showFydpUpload={false}
+        />
       )}
 
       <Tabs defaultValue="roster">
@@ -309,7 +314,15 @@ export function MarksheetClient({ sectionOfferingId }: Props) {
         )}
 
         <TabsContent value="FINAL" className="mt-4">
-          <ExamGrid sectionOfferingId={sectionOfferingId} examType="FINAL" examLabel={finalLabel} coWise={isLab || isThesis} courseOutcomes={courseOutcomes} locked={isLocked} />
+          <ExamGrid
+            sectionOfferingId={sectionOfferingId}
+            examType="FINAL"
+            examLabel={finalLabel}
+            coWise={isLab || isThesis}
+            courseOutcomes={courseOutcomes}
+            locked={isLocked}
+            uploadSlot={isThesis ? <FydpMarksUploadDialog sectionOfferingId={sectionOfferingId} /> : undefined}
+          />
         </TabsContent>
 
         <TabsContent value="marks-co-po" className="mt-4">

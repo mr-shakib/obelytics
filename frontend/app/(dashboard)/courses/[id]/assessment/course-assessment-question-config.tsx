@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/select"
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs"
 import { PermissionGate } from "@/components/shared/permission-gate"
+import { FydpMarksUploadDialog } from "@/components/courses/fydp-marks-upload-dialog"
 import { apiClient } from "@/lib/api/client"
 import { queryKeys } from "@/lib/query-keys"
 
@@ -463,6 +464,8 @@ interface Props {
   midTotalMarks?: number
   finalTotalMarks?: number
   labFinalTotalMarks?: number
+  /** FYDP courses: offer the course-wide marks upload (off on a section's own marksheet). */
+  showFydpUpload?: boolean
 }
 
 export function QuestionConfigCard({
@@ -471,6 +474,7 @@ export function QuestionConfigCard({
   midTotalMarks = 0,
   finalTotalMarks = 0,
   labFinalTotalMarks = 0,
+  showFydpUpload = true,
 }: Props) {
   const { data: course } = useQuery({
     queryKey: queryKeys.courses.detail(courseId),
@@ -518,7 +522,7 @@ export function QuestionConfigCard({
             {isLab
               ? "Set the CO-wise marks for the Lab Final once at the course level — the same configuration is applied to all sections automatically. Section teachers enter marks per CO."
               : isThesis
-                ? "Set how many marks each CO carries in the FYDP once at the course level — the same configuration is applied to all sections automatically. Section teachers enter each student's marks per CO."
+                ? "Set how many marks each CO carries in the FYDP once at the course level — the same configuration is applied to all sections automatically. Then upload the final marks from the FYDP platform for every section at once, or let section teachers enter or upload their own section's marks."
                 : "Configure exam questions once at the course level — the same questions are applied to all sections automatically."}
           </p>
           {isLoading ? (
@@ -543,14 +547,17 @@ export function QuestionConfigCard({
                     totalMarks={labFinalTotalMarks}
                   />
                 ) : isThesis ? (
-                  <CourseExamConfig
-                    offeringIds={offeringIds}
-                    examType="FINAL"
-                    examLabel="FYDP"
-                    coWiseOnly
-                    courseOutcomes={courseOutcomes}
-                    totalMarks={0}
-                  />
+                  <>
+                    <CourseExamConfig
+                      offeringIds={offeringIds}
+                      examType="FINAL"
+                      examLabel="FYDP"
+                      coWiseOnly
+                      courseOutcomes={courseOutcomes}
+                      totalMarks={0}
+                    />
+                    {showFydpUpload && <FydpMarksUploadDialog courseId={courseId} />}
+                  </>
                 ) : (
                   <>
                     <CourseExamConfig

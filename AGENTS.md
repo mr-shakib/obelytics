@@ -96,7 +96,7 @@ frontend/
 
 ## Testing
 
-- The full suite passes (471 tests, 2026-12-03); keep it green.
+- The full suite passes (484 tests, 2026-12-04); keep it green.
 - Tests use a **separate `obelytics_test` database** (auto-created from main DB name + `_test` suffix)
 - Docker must be running for tests
 - pytest-asyncio with `asyncio_mode = "auto"` and session-scoped event loop
@@ -128,6 +128,10 @@ Every model call goes through the AI gateway (`backend/app/modules/ai/`): it pic
 The integrity auditor (`backend/app/modules/integrity/`) reads papers and runs audits as background jobs: in development they run in the API process (`INTEGRITY_JOB_RUNNER=inline`); in production the arq worker runs them. `scripts/integrity_gold_set.py` builds and scores the faculty gold set — keep its inputs and outputs in `private/`.
 
 `docs/ai-congress/strategy/` is local-only and gitignored. Never commit it; this repo is public. Task status lives in `docs/ai-congress/strategy/00_TRACKER.md` (local).
+
+## FYDP marks
+
+FYDP (`THESIS_DEFENSE`) courses are marked once per CO, like a lab final: FINAL marksheet columns, one per CO. The FYDP itself runs on another platform, so the final marks usually arrive as a spreadsheet: `/fydp-marks/*` (`backend/app/modules/assessment/fydp_import.py` reads the file, `fydp_import_service.py` checks and saves it). Coordinators upload for every section of a course and semester; section teachers for their own section. Nothing is saved until the same file passes the check again on import, and the marksheet rules apply (section teacher scope, locked results, active semester). Absent means absent for the whole FYDP, as in the marksheet.
 
 ## Never commit (this repo is public)
 

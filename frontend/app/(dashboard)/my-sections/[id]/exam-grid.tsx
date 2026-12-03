@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState, useCallback, useMemo, useRef } from "react"
+import { useEffect, useState, useCallback, useMemo, useRef, type ReactNode } from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { Loader2, Upload, Download } from "lucide-react"
@@ -68,6 +68,8 @@ interface Props {
   coWise?: boolean
   courseOutcomes: CourseOutcome[]
   locked?: boolean
+  /** Replaces the generic Template / Bulk Import buttons (FYDP courses upload a marks file). */
+  uploadSlot?: ReactNode
 }
 
 const EXAM_LABEL: Record<string, string> = { MID: "Mid Term", FINAL: "Final Exam" }
@@ -88,7 +90,7 @@ function questionImportHeaders(question: MarksheetQuestion) {
   return [label, `${label} (${marksLabel} marks)`, `${label} [${marksLabel} marks]`]
 }
 
-export function ExamGrid({ sectionOfferingId, examType, examLabel, coWise, courseOutcomes, locked }: Props) {
+export function ExamGrid({ sectionOfferingId, examType, examLabel, coWise, courseOutcomes, locked, uploadSlot }: Props) {
   const qc = useQueryClient()
   const canEnterMarks = useHasAnyPermission(["marks.enter"]) && !locked
   const label = examLabel ?? EXAM_LABEL[examType] ?? examType
@@ -365,7 +367,7 @@ export function ExamGrid({ sectionOfferingId, examType, examLabel, coWise, cours
             {hasUnsavedChanges && !hasOverMaxMarks && (
               <span className="text-sm text-amber-600">Unsaved changes</span>
             )}
-            {questions.length > 0 && grid && grid.students.length > 0 && (
+            {uploadSlot ?? (questions.length > 0 && grid && grid.students.length > 0 && (
               <>
                 <Button variant="outline" size="sm" onClick={downloadTemplate}>
                   <Download className="h-3.5 w-3.5" />
@@ -383,7 +385,7 @@ export function ExamGrid({ sectionOfferingId, examType, examLabel, coWise, cours
                   onChange={handleBulkImport}
                 />
               </>
-            )}
+            ))}
             <Button
               size="sm"
               onClick={() => saveMarksMutation.mutate()}

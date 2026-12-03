@@ -1,7 +1,7 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -28,6 +28,9 @@ from app.modules.assessment.schemas import (
     EnrollmentCreate,
     EnrollmentResponse,
     EnrollmentWithStudentResponse,
+    FydpImportPreview,
+    FydpImportResult,
+    FydpImportTerm,
     MarkCreate,
     MarkResponse,
     MarkUpdate,
@@ -46,7 +49,15 @@ from app.modules.assessment.schemas import (
     StudentResponse,
     StudentUpdate,
 )
-from app.modules.assessment.exceptions import MarksheetModuleLeaderScopeError
+from app.modules.assessment.exceptions import (
+    FydpImportFileTooLargeError,
+    MarksheetModuleLeaderScopeError,
+)
+from app.modules.assessment.fydp_import_service import (
+    MAX_UPLOAD_BYTES,
+    ConfigureScope,
+    FydpMarksImportService,
+)
 from app.modules.assessment.service import (
     AssessmentService,
     CourseEndReportService,
@@ -909,4 +920,116 @@ async def download_end_report_pdf(
         content=pdf_bytes,
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+# ── FYDP marks upload ─────────────────────────────────────────────────────────
+# One spreadsheet of final marks per CO for an FYDP course, kept on another platform.
+# Coordinators upload for every section of the course; section teachers for their own.
+
+_fydp_marks = require_any_permission("marks.enter", "marks.update")
+
+
+def _fydp_configure_scope(manifest: PermissionManifestResponse) -> ConfigureScope:
+    """Who may set up the FYDP columns from the file's headers (as in FYDP Marks Configuration)."""
+    if manifest.is_super_admin or "curriculum.create" in manifest.permissions:
+        return "all"
+    if "assessment.configure" in manifest.permissions:
+        return "module_leader"
+    return "none"
+
+
+async def _read_upload(file: UploadFile) -> bytes:
+    data = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise FydpImportFileTooLargeError(MAX_UPLOAD_BYTES // (1024 * 1024))
+    return data
+
+
+@router.get("/fydp-marks/terms", response_model=list[FydpImportTerm])
+async def fydp_marks_terms(
+    course_id: UUID,
+    manifest: Annotated[PermissionManifestResponse, Depends(_fydp_marks)],
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    svc = FydpMarksImportService(db)
+    return await svc.terms(
+        course_id, current_user.organization_id, _marksheet_scoped_user_id(manifest, current_user)
+    )
+
+
+@router.get("/fydp-marks/template")
+async def fydp_marks_template(
+    manifest: Annotated[PermissionManifestResponse, Depends(_fydp_marks)],
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    course_id: UUID | None = None,
+    academic_term_id: UUID | None = None,
+    section_offering_id: UUID | None = None,
+):
+    """An Excel file with the students to mark and one column per CO, saved marks filled in."""
+    svc = FydpMarksImportService(db)
+    filename, data = await svc.template(
+        current_user.organization_id,
+        current_user.id,
+        _marksheet_scoped_user_id(manifest, current_user),
+        course_id=course_id,
+        term_id=academic_term_id,
+        section_offering_id=section_offering_id,
+    )
+    return Response(
+        content=data,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename.replace(chr(34), "")}"'},
+    )
+
+
+@router.post("/fydp-marks/preview", response_model=FydpImportPreview)
+async def fydp_marks_preview(
+    file: Annotated[UploadFile, File(description="FYDP marks: Excel (.xlsx) or CSV")],
+    manifest: Annotated[PermissionManifestResponse, Depends(_fydp_marks)],
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    course_id: UUID | None = None,
+    academic_term_id: UUID | None = None,
+    section_offering_id: UUID | None = None,
+):
+    """Check a marks file and show what would be saved. Nothing is saved."""
+    svc = FydpMarksImportService(db)
+    return await svc.preview(
+        await _read_upload(file),
+        file.filename or "",
+        current_user.organization_id,
+        current_user.id,
+        _marksheet_scoped_user_id(manifest, current_user),
+        _fydp_configure_scope(manifest),
+        course_id=course_id,
+        term_id=academic_term_id,
+        section_offering_id=section_offering_id,
+    )
+
+
+@router.post("/fydp-marks/import", response_model=FydpImportResult)
+async def fydp_marks_import(
+    file: Annotated[UploadFile, File(description="FYDP marks: Excel (.xlsx) or CSV")],
+    manifest: Annotated[PermissionManifestResponse, Depends(_fydp_marks)],
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    course_id: UUID | None = None,
+    academic_term_id: UUID | None = None,
+    section_offering_id: UUID | None = None,
+):
+    """Check the file again and save its marks: all of them, or none if anything is wrong."""
+    svc = FydpMarksImportService(db)
+    return await svc.apply(
+        await _read_upload(file),
+        file.filename or "",
+        current_user.organization_id,
+        current_user.id,
+        _marksheet_scoped_user_id(manifest, current_user),
+        _fydp_configure_scope(manifest),
+        course_id=course_id,
+        term_id=academic_term_id,
+        section_offering_id=section_offering_id,
     )

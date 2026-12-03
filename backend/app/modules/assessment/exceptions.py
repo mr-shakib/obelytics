@@ -181,3 +181,34 @@ class ResultAlreadySubmittedError(HTTPException):
 class EndReportNotFoundError(HTTPException):
     def __init__(self):
         super().__init__(status_code=status.HTTP_404_NOT_FOUND, detail="End report not found")
+
+
+class FydpImportNotFydpCourseError(HTTPException):
+    def __init__(self):
+        super().__init__(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Uploading marks from a file is only for FYDP (thesis/defense) courses",
+        )
+
+
+class FydpImportNoSectionsError(HTTPException):
+    def __init__(self):
+        super().__init__(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="This course has no sections in that semester",
+        )
+
+
+class FydpImportFileTooLargeError(HTTPException):
+    def __init__(self, limit_mb: int):
+        super().__init__(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"The file is larger than {limit_mb} MB",
+        )
+
+
+class FydpImportRejectedError(HTTPException):
+    """The file has problems; nothing was saved. `detail` says what to fix."""
+
+    def __init__(self, detail: str):
+        super().__init__(status_code=422, detail=detail)
