@@ -15,7 +15,8 @@ review, two rejected with a reason, one expired and one about to expire.
 The PDFs are generated here and say they are synthetic; they are stored in Cloudinary
 (folder "iqac"), unless --no-upload is given, in which case nothing leaves the machine
 and the documents can't be opened. Evidence is only seeded into an organization that
-has none yet. Only runs on an organization flagged is_demo: it never touches real data.
+has none yet, and the work plan only if there is none for 2026-2027. Only runs on an
+organization flagged is_demo: it never touches real data.
 """
 
 from __future__ import annotations
@@ -45,8 +46,11 @@ from app.modules.iqac.models import (
     QualityCriterion,
     QualityFramework,
     QualityStandard,
+    WorkPlan,
 )
+from app.modules.iqac.schemas import ActivityCreate, PlanCreate
 from app.modules.iqac.service import IqacService, install_bac_framework
+from app.modules.iqac.workplan import WorkPlanService
 from app.modules.org.models import Department, Organization
 
 PASSWORD = "Demo@2026"
@@ -105,6 +109,57 @@ DOCS: tuple[Doc, ...] = (
     Doc("Stakeholder survey results 2025", "SURVEY", None, ("10-2",), state="PENDING"),
     Doc("Industry advisory board minutes", "MINUTES", "CSE", ("10-4", "4-1")),
     Doc("Annual quality assurance report 2024–2025", "REPORT", None, ("10-5",)),
+)
+
+
+PLAN_YEAR = "2026-2027"
+
+
+@dataclass(frozen=True)
+class Act:
+    title: str
+    owner: str  # director | officer | CSE | EEE (the department's QA focal person)
+    dept: str | None
+    due: str
+    criteria: tuple[str, ...]
+    status: str = "PLANNED"
+    note: str | None = None
+    proof: tuple[str, ...] = ()  # evidence document titles
+    details: str | None = None
+
+
+ACTIVITIES: tuple[Act, ...] = (
+    Act("Hold the IQAC quarterly meeting (Q1)", "officer", None, "2026-09-30", ("10-1",),
+        "DONE", "Minutes circulated to all departments",
+        ("IQAC committee notice and meeting minutes",)),
+    Act("Run the orientation programme for new students", "officer", None, "2026-10-15",
+        ("6-4",), "DONE", "Held over two days; 410 new students attended",
+        ("Orientation programme for new students, Spring 2026",)),
+    Act("Moderate the Fall 2026 final exam questions", "CSE", "CSE", "2026-11-30", ("5-6",),
+        "DONE", "All 38 question papers moderated",
+        ("Final exam moderation committee minutes, Fall 2025",)),
+    Act("Run the stakeholder survey 2026", "officer", None, "2027-01-31", ("10-2",),
+        "IN_PROGRESS", "Survey forms approved; 140 responses so far",
+        ("Stakeholder survey results 2025",),
+        "Students, alumni, employers and faculty; results go to the program committees."),
+    Act("Get the class size policy approved by the Academic Council", "director", None,
+        "2026-12-20", ("1-5", "8-1"), "IN_PROGRESS", "On the agenda of the next council meeting"),
+    Act("Map the CSE graduate profile to the NQF", "CSE", "CSE", "2027-02-28", ("4-4", "4-5"),
+        "IN_PROGRESS", "Draft mapping shared with the curriculum committee"),
+    Act("Re-approve the student grievance procedure", "officer", None, "2026-11-15", ("3-6",),
+        "IN_PROGRESS", "Draft returned by the Syndicate with comments"),
+    Act("Update the EEE laboratory inventory", "EEE", "EEE", "2026-11-30", ("8-4",)),
+    Act("Renew the alumni association's constitution", "officer", None, "2026-12-01", ("6-6",)),
+    Act("Adopt a policy for international students", "director", None, "2027-03-31", ("6-2",)),
+    Act("Write the workload distribution policy", "officer", None, "2027-03-15", ("7-6",)),
+    Act("Benchmark CSE against two peer programs", "CSE", "CSE", "2027-04-30", ("10-3",)),
+    Act("Sign research collaboration MoUs with industry", "director", None, "2027-05-31",
+        ("9-2",)),
+    Act("Train faculty on outcome-based assessment", "EEE", "EEE", "2027-02-15",
+        ("5-1", "7-4")),
+    Act("Prepare the AQAR 2025-2026", "officer", None, "2027-06-30", ("10-5",)),
+    Act("Separate library satisfaction survey", "officer", None, "2027-03-31", ("8-2",),
+        "CANCELLED", "Merged into the stakeholder survey 2026"),
 )
 
 
@@ -204,7 +259,8 @@ async def _department(db: AsyncSession, org_id: UUID, name: str, short: str) -> 
 
 def _access(user: User, org_id: UUID, review: bool) -> IqacAccess:
     return IqacAccess(org_id, user.id, user.department_id, can_upload=True, can_review=review,
-                      can_manage_framework=review)
+                      can_manage_framework=review, can_manage_plan=review,
+                      can_approve_plan=review)
 
 
 async def seed(org_id: UUID, upload: bool) -> None:
@@ -258,13 +314,6 @@ async def seed(org_id: UUID, upload: bool) -> None:
         await _user(db, org_id, "reviewer@demo.example.edu", "Demo External Reviewer",
                     "DEMO0205", "External Reviewer")
 
-        existing = await db.scalar(select(func.count(EvidenceDocument.id)).where(
-            EvidenceDocument.organization_id == org_id))
-        if existing:
-            print(f"  {existing} evidence documents already present; not adding more")
-            await engine.dispose()
-            return
-
         criteria = {
             c.code: c
             for c in (await db.execute(
@@ -273,47 +322,104 @@ async def seed(org_id: UUID, upload: bool) -> None:
                 .where(QualityStandard.framework_id == fw.id)
             )).scalars()
         }
-        service = IqacService(db)
-        today = date.today()
-        for doc in DOCS:
-            dept = departments.get(doc.dept) if doc.dept else None
-            uploader = focal[doc.dept] if doc.dept else officer
-            reviewer = officer if doc.dept else director
-            up_access = _access(uploader, org_id, review=uploader is officer)
-            linked = [criteria[code] for code in doc.criteria]
-            body = _document_pdf(doc, dept.name if dept else None, linked, 1)
-            filename = doc.title.lower().replace(" ", "-").replace(":", "").replace(",", "")
-            filename = "".join(ch for ch in filename if ch.isalnum() or ch in "-()")[:60] + ".pdf"
-            detail = await service.upload(
-                up_access, filename=filename, content_type="application/pdf", body=body,
-                title=doc.title, document_type=doc.type,
-                description="Synthetic demo document.",
-                department_id=dept.id if dept else None, academic_year=YEAR,
-                valid_until=today + timedelta(days=doc.valid_days)
-                if doc.valid_days is not None else None,
-                criterion_ids=[c.id for c in linked],
-            )
-            review_access = _access(reviewer, org_id, review=True)
-            for version in range(2, doc.versions + 1):
-                # The earlier version was verified, then the department replaced it.
-                await service.verify(review_access, detail.id, None)
-                detail = await service.add_version(
-                    up_access, detail.id, filename=filename.replace(".pdf", f"-v{version}.pdf"),
-                    content_type="application/pdf",
-                    body=_document_pdf(doc, dept.name if dept else None, linked, version),
-                    note="Updated for Spring 2026",
-                )
-            if doc.state == "VERIFIED":
-                await service.verify(review_access, detail.id, "Checked against the original")
-            elif doc.state == "REJECTED":
-                await service.reject(review_access, detail.id, doc.reason or "Not acceptable")
-            print(f"  {doc.state:<9} {doc.title}")
+        existing = await db.scalar(select(func.count(EvidenceDocument.id)).where(
+            EvidenceDocument.organization_id == org_id))
+        if existing:
+            print(f"  {existing} evidence documents already present; not adding more")
+        else:
+            await _seed_evidence(db, org_id, departments, director, officer, focal, criteria)
 
-        summary = await service.framework_detail(_access(director, org_id, review=True), fw.id)
-        print(f"Done: {len(DOCS)} documents; {summary.met}/{summary.criteria} BAC criteria met "
+        people = {"director": director, "officer": officer, "CSE": focal["CSE"],
+                  "EEE": focal["EEE"]}
+        await _seed_plan(db, org_id, departments, people, criteria, fw.id)
+
+        summary = await IqacService(db).framework_detail(
+            _access(director, org_id, review=True), fw.id
+        )
+        print(f"Done: {summary.met}/{summary.criteria} BAC criteria met "
               f"({summary.readiness_pct}%), {summary.pending} in review, "
-              f"{summary.expired} expired, {summary.missing} missing.")
+              f"{summary.expired} expired, {summary.missing} missing, "
+              f"{summary.unplanned_gaps} gaps with no activity planned.")
     await engine.dispose()
+
+
+async def _seed_evidence(db, org_id, departments, director, officer, focal, criteria) -> None:
+    """The evidence repository: uploads, versions and reviews through the real service."""
+    service = IqacService(db)
+    today = date.today()
+    for doc in DOCS:
+        dept = departments.get(doc.dept) if doc.dept else None
+        uploader = focal[doc.dept] if doc.dept else officer
+        reviewer = officer if doc.dept else director
+        up_access = _access(uploader, org_id, review=uploader is officer)
+        linked = [criteria[code] for code in doc.criteria]
+        body = _document_pdf(doc, dept.name if dept else None, linked, 1)
+        filename = doc.title.lower().replace(" ", "-").replace(":", "").replace(",", "")
+        filename = "".join(ch for ch in filename if ch.isalnum() or ch in "-()")[:60] + ".pdf"
+        detail = await service.upload(
+            up_access, filename=filename, content_type="application/pdf", body=body,
+            title=doc.title, document_type=doc.type,
+            description="Synthetic demo document.",
+            department_id=dept.id if dept else None, academic_year=YEAR,
+            valid_until=today + timedelta(days=doc.valid_days)
+            if doc.valid_days is not None else None,
+            criterion_ids=[c.id for c in linked],
+        )
+        review_access = _access(reviewer, org_id, review=True)
+        for version in range(2, doc.versions + 1):
+            # The earlier version was verified, then the department replaced it.
+            await service.verify(review_access, detail.id, None)
+            detail = await service.add_version(
+                up_access, detail.id, filename=filename.replace(".pdf", f"-v{version}.pdf"),
+                content_type="application/pdf",
+                body=_document_pdf(doc, dept.name if dept else None, linked, version),
+                note="Updated for Spring 2026",
+            )
+        if doc.state == "VERIFIED":
+            await service.verify(review_access, detail.id, "Checked against the original")
+        elif doc.state == "REJECTED":
+            await service.reject(review_access, detail.id, doc.reason or "Not acceptable")
+        print(f"  {doc.state:<9} {doc.title}")
+
+
+async def _seed_plan(db, org_id, departments, people, criteria, framework_id) -> None:
+    """This year's approved work plan, some of it done, some late, most still ahead."""
+    existing = await db.scalar(select(WorkPlan.id).where(
+        WorkPlan.organization_id == org_id, WorkPlan.academic_year == PLAN_YEAR))
+    if existing:
+        print(f"  work plan {PLAN_YEAR} already present; not adding it again")
+        return
+    service = WorkPlanService(db)
+    director = _access(people["director"], org_id, review=True)
+    plan = await service.create_plan(director, PlanCreate(
+        title=f"IQAC Annual Plan {PLAN_YEAR}", academic_year=PLAN_YEAR,
+        description="Close the BAC evidence gaps before the self-assessment, keep stakeholder "
+                    "feedback flowing and publish the AQAR on time.",
+    ))
+    documents = {
+        d.title: d.id
+        for d in (await db.execute(select(EvidenceDocument).where(
+            EvidenceDocument.organization_id == org_id))).scalars()
+    }
+    created = []
+    for act in ACTIVITIES:
+        dept = departments.get(act.dept) if act.dept else None
+        detail = await service.add_activity(director, plan.id, ActivityCreate(
+            title=act.title, description=act.details, department_id=dept.id if dept else None,
+            owner_user_id=people[act.owner].id, due_date=date.fromisoformat(act.due),
+            criterion_ids=[criteria[c].id for c in act.criteria],
+        ))
+        created.append((act, detail.id))
+    await service.approve_plan(director, plan.id)
+    for act, activity_id in created:
+        owner = people[act.owner]
+        access = _access(owner, org_id, review=act.owner in ("director", "officer"))
+        if act.proof:
+            await service.set_evidence(access, activity_id, [documents[t] for t in act.proof])
+        if act.status != "PLANNED":
+            await service.report_progress(access, activity_id, act.status, act.note)
+        print(f"  {act.status:<11} {act.title}")
+    print(f"  work plan {PLAN_YEAR}: {len(ACTIVITIES)} activities, approved")
 
 
 def main() -> None:

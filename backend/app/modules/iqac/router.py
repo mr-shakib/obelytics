@@ -4,16 +4,33 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.dependencies import get_current_user, require_any_permission, require_permission
 from app.modules.iam.models import User
 from app.modules.iam.schemas import PermissionManifestResponse
-from app.modules.iqac.access import MANAGE, READ, UPLOAD, VERIFY, IqacAccess, access_for
+from app.modules.iqac.access import (
+    MANAGE,
+    PLAN_APPROVE,
+    PLAN_MANAGE,
+    READ,
+    UPLOAD,
+    VERIFY,
+    IqacAccess,
+    access_for,
+)
 from app.modules.iqac.exceptions import IqacError
+from app.modules.iqac.models import QualityCriterion
 from app.modules.iqac.schemas import (
     ACADEMIC_YEAR_PATTERN,
+    ActivityCreate,
+    ActivityDetail,
+    ActivityEvidenceUpdate,
+    ActivityProgress,
+    ActivityResponse,
+    ActivityUpdate,
     CriterionCreate,
     CriterionUpdate,
     DepartmentOption,
@@ -30,15 +47,23 @@ from app.modules.iqac.schemas import (
     FrameworkSummary,
     FrameworkUpdate,
     IqacMe,
+    Person,
+    PlanCreate,
+    PlanDetail,
+    PlanSummary,
+    PlanUpdate,
     StandardCreate,
     StandardUpdate,
+    SuggestFromGaps,
+    SuggestResult,
 )
 from app.modules.iqac.service import MAX_FILE_BYTES, IqacService
+from app.modules.iqac.workplan import WorkPlanService
 
 router = APIRouter(prefix="/iqac", tags=["IQAC"])
 
 # Anyone who works with IQAC evidence may read it; the gate for reading is any IQAC code.
-_read_gate = require_any_permission(READ, UPLOAD, VERIFY, MANAGE)
+_read_gate = require_any_permission(READ, UPLOAD, VERIFY, MANAGE, PLAN_MANAGE, PLAN_APPROVE)
 _manage_gate = require_permission(MANAGE)
 
 
@@ -96,6 +121,7 @@ async def iqac_me(access: _Reader):
     return IqacMe(
         can_upload=access.can_upload, can_review=access.can_review,
         can_manage_framework=access.can_manage_framework, department_id=access.department_id,
+        can_manage_plan=access.can_manage_plan, can_approve_plan=access.can_approve_plan,
     )
 
 
@@ -274,3 +300,121 @@ async def archive_evidence(document_id: UUID, access: _Reader, db: _Db):
     """Archive a document: it leaves the repository and stops counting as evidence."""
     await _call(IqacService(db).archive(access, document_id))
 
+
+
+# ── Work plan ─────────────────────────────────────────────────────────────────
+
+_ActivityStatus = Annotated[str | None, Query(pattern="^(PLANNED|IN_PROGRESS|DONE|CANCELLED)$")]
+
+
+@router.get("/people", response_model=list[Person])
+async def iqac_people(access: _Reader, db: _Db):
+    """Staff with IQAC access: who can own a work-plan activity."""
+    return await WorkPlanService(db).people(access)
+
+
+@router.get("/plans", response_model=list[PlanSummary])
+async def list_plans(access: _Reader, db: _Db):
+    return await WorkPlanService(db).list_plans(access)
+
+
+@router.post("/plans", response_model=PlanDetail, status_code=201)
+async def create_plan(data: PlanCreate, access: _Reader, db: _Db):
+    return await _call(WorkPlanService(db).create_plan(access, data))
+
+
+@router.get("/plans/{plan_id}", response_model=PlanDetail)
+async def get_plan(
+    plan_id: UUID,
+    access: _Reader,
+    db: _Db,
+    activity_status: Annotated[_ActivityStatus, Query(alias="status")] = None,
+    department_id: UUID | None = None,
+    mine: bool = False,
+    overdue: bool = False,
+):
+    """The plan with its activities; the counts always cover the whole plan."""
+    return await _call(WorkPlanService(db).plan_detail(
+        access, plan_id, status=activity_status, department_id=department_id, mine=mine,
+        overdue=overdue,
+    ))
+
+
+@router.patch("/plans/{plan_id}", response_model=PlanDetail)
+async def update_plan(plan_id: UUID, data: PlanUpdate, access: _Reader, db: _Db):
+    return await _call(WorkPlanService(db).update_plan(access, plan_id, data))
+
+
+@router.post("/plans/{plan_id}/approve", response_model=PlanDetail)
+async def approve_plan(plan_id: UUID, access: _Reader, db: _Db):
+    return await _call(WorkPlanService(db).approve_plan(access, plan_id))
+
+
+@router.post("/plans/{plan_id}/close", response_model=PlanDetail)
+async def close_plan(plan_id: UUID, access: _Reader, db: _Db):
+    return await _call(WorkPlanService(db).close_plan(access, plan_id))
+
+
+@router.post("/plans/{plan_id}/activities", response_model=ActivityDetail, status_code=201)
+async def add_activity(plan_id: UUID, data: ActivityCreate, access: _Reader, db: _Db):
+    return await _call(WorkPlanService(db).add_activity(access, plan_id, data))
+
+
+@router.post("/plans/{plan_id}/suggest", response_model=SuggestResult)
+async def suggest_activities(plan_id: UUID, data: SuggestFromGaps, access: _Reader, db: _Db):
+    """Add an activity for every criterion that isn't met and that the plan doesn't address."""
+    async def run():
+        detail = await IqacService(db).framework_detail(access, data.framework_id)
+        gap_ids = {
+            c.id: c.coverage
+            for s in detail.standard_list for c in s.criteria
+            if c.coverage in ("MISSING", "EXPIRED", "PARTIAL")
+        }
+        criteria = []
+        if gap_ids:
+            rows = (await db.scalars(
+                select(QualityCriterion).where(QualityCriterion.id.in_(gap_ids))
+            )).all()
+            order = {cid: i for i, cid in enumerate(gap_ids)}
+            criteria = [(c, gap_ids[c.id]) for c in sorted(rows, key=lambda c: order[c.id])]
+        return await WorkPlanService(db).suggest_from_gaps(
+            access, plan_id, data.framework_id, data.due_date, criteria
+        )
+
+    return await _call(run())
+
+
+@router.get("/activities/{activity_id}", response_model=ActivityDetail)
+async def get_activity(activity_id: UUID, access: _Reader, db: _Db):
+    return await _call(WorkPlanService(db).activity_detail(access, activity_id))
+
+
+@router.patch("/activities/{activity_id}", response_model=ActivityDetail)
+async def update_activity(activity_id: UUID, data: ActivityUpdate, access: _Reader, db: _Db):
+    return await _call(WorkPlanService(db).update_activity(access, activity_id, data))
+
+
+@router.delete("/activities/{activity_id}", status_code=204)
+async def delete_activity(activity_id: UUID, access: _Reader, db: _Db):
+    await _call(WorkPlanService(db).delete_activity(access, activity_id))
+
+
+@router.post("/activities/{activity_id}/progress", response_model=ActivityDetail)
+async def report_progress(activity_id: UUID, data: ActivityProgress, access: _Reader, db: _Db):
+    return await _call(
+        WorkPlanService(db).report_progress(access, activity_id, data.status, data.note)
+    )
+
+
+@router.put("/activities/{activity_id}/evidence", response_model=ActivityDetail)
+async def set_activity_evidence(
+    activity_id: UUID, data: ActivityEvidenceUpdate, access: _Reader, db: _Db
+):
+    """Replace the evidence documents attached to an activity as proof of the work."""
+    return await _call(WorkPlanService(db).set_evidence(access, activity_id, data.document_ids))
+
+
+@router.get("/criteria/{criterion_id}/activities", response_model=list[ActivityResponse])
+async def criterion_activities(criterion_id: UUID, access: _Reader, db: _Db):
+    """Work-plan activities (of plans not closed) that serve a criterion."""
+    return await WorkPlanService(db).activities_for_criterion(access, criterion_id)

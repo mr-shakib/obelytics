@@ -14,7 +14,7 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { Textarea } from "@/components/ui/textarea"
-import { COVERAGE_META, CoverageBadge, EvidenceStatusBadge, ExpiryBadge } from "@/components/iqac/badges"
+import { ActivityStatusBadge, COVERAGE_META, CoverageBadge, EvidenceStatusBadge, ExpiryBadge, formatDate } from "@/components/iqac/badges"
 import { EvidenceUploadDialog } from "@/components/iqac/evidence-upload-dialog"
 import { iqacKeys, useIqacDepartments, useIqacMe } from "@/components/iqac/use-iqac"
 import { iqacApi, type CoverageStatus, type FrameworkDetail, type IqacCriterion, type IqacStandard } from "@/lib/api/iqac"
@@ -45,6 +45,11 @@ function ReadinessCard({ fw }: { fw: FrameworkDetail }) {
           <p className="text-sm text-muted-foreground">
             {fw.met} of {fw.criteria} criteria met
           </p>
+          {fw.unplanned_gaps > 0 && (
+            <Link href="/iqac/plan" className="mt-1 block text-xs text-amber-700 hover:underline dark:text-amber-400">
+              {fw.unplanned_gaps} gap{fw.unplanned_gaps === 1 ? "" : "s"} with no activity planned
+            </Link>
+          )}
         </div>
         <div className="flex-1 space-y-3">
           <div className="flex h-3 w-full overflow-hidden rounded-full bg-muted">
@@ -121,6 +126,7 @@ function StandardCard({
                   <span className="hidden text-xs tabular-nums text-muted-foreground sm:inline">
                     {c.counts.verified}/{c.min_evidence} verified
                     {c.counts.pending ? ` · ${c.counts.pending} in review` : ""}
+                    {c.coverage !== "MET" && c.planned ? ` · ${c.planned} planned` : ""}
                   </span>
                   <CoverageBadge status={c.coverage} />
                   <ChevronRight className="h-4 w-4 text-muted-foreground" />
@@ -195,6 +201,11 @@ function CriterionSheet({
     queryFn: () => iqacApi.evidence({ criterion_id: criterion!.id }),
     enabled: !!criterion,
   })
+  const { data: activities = [] } = useQuery({
+    queryKey: iqacKeys.criterionActivities(criterion?.id ?? ""),
+    queryFn: () => iqacApi.criterionActivities(criterion!.id),
+    enabled: !!criterion,
+  })
   return (
     <Sheet open={!!criterion} onOpenChange={(v) => { if (!v) { setEditing(false); onClose() } }}>
       <SheetContent className="w-full sm:max-w-lg overflow-y-auto">
@@ -233,6 +244,30 @@ function CriterionSheet({
                   <p className="text-sm text-muted-foreground">{criterion.guidance ?? "Not described."}</p>
                 </div>
               )}
+
+              <div className="space-y-2">
+                <p className="text-sm font-medium">Planned work</p>
+                {activities.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">
+                    No activity in the work plan addresses this criterion.{" "}
+                    <Link href="/iqac/plan" className="underline">Open the work plan</Link>
+                  </p>
+                ) : (
+                  <ul className="divide-y rounded-lg border">
+                    {activities.map((a) => (
+                      <li key={a.id} className="flex items-start justify-between gap-3 p-3">
+                        <span className="min-w-0">
+                          <span className="block text-sm">{a.title}</span>
+                          <span className="block text-xs text-muted-foreground">
+                            {a.owner_name ?? "Unassigned"} · due {formatDate(a.due_date)}
+                          </span>
+                        </span>
+                        <ActivityStatusBadge status={a.status} overdue={a.overdue} />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between">

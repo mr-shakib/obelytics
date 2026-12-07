@@ -90,6 +90,8 @@ class CriterionResponse(BaseModel):
     order_index: int
     coverage: CoverageStatus
     counts: CoverageCounts
+    # Open work-plan activities (planned or in progress) that serve this criterion.
+    planned: int = 0
 
 
 class StandardResponse(BaseModel):
@@ -116,6 +118,8 @@ class FrameworkSummary(BaseModel):
     expired: int
     missing: int
     readiness_pct: float
+    # Criteria not met that no open activity of the work plan addresses.
+    unplanned_gaps: int = 0
 
 
 class FrameworkDetail(FrameworkSummary):
@@ -232,6 +236,8 @@ class IqacMe(BaseModel):
     can_upload: bool
     can_review: bool
     can_manage_framework: bool
+    can_manage_plan: bool = False
+    can_approve_plan: bool = False
     department_id: UUID | None
     document_types: list[str] = list(DOCUMENT_TYPES)
 
@@ -242,3 +248,129 @@ class DepartmentOption(BaseModel):
     id: UUID
     name: str
     short_name: str
+
+
+# ── Work plan ────────────────────────────────────────────────────────────────
+
+PlanStatus = Literal["DRAFT", "APPROVED", "CLOSED"]
+ActivityStatus = Literal["PLANNED", "IN_PROGRESS", "DONE", "CANCELLED"]
+
+
+class PlanCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    academic_year: str = Field(pattern=ACADEMIC_YEAR_PATTERN)
+    description: str | None = None
+
+
+class PlanUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = None
+
+
+class ActivityCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=300)
+    description: str | None = None
+    department_id: UUID | None = None
+    owner_user_id: UUID | None = None
+    start_date: date | None = None
+    due_date: date
+    criterion_ids: list[UUID] = Field(default_factory=list, max_length=100)
+
+
+class ActivityUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=300)
+    description: str | None = None
+    department_id: UUID | None = None
+    owner_user_id: UUID | None = None
+    start_date: date | None = None
+    due_date: date | None = None
+    criterion_ids: list[UUID] | None = Field(default=None, max_length=100)
+
+
+class ActivityProgress(BaseModel):
+    status: ActivityStatus
+    note: str | None = Field(default=None, max_length=4000)
+
+
+class ActivityEvidenceUpdate(BaseModel):
+    document_ids: list[UUID] = Field(max_length=50)
+
+
+class SuggestFromGaps(BaseModel):
+    framework_id: UUID
+    due_date: date
+
+
+class ActivityDocument(BaseModel):
+    id: UUID
+    title: str
+    status: EvidenceStatus
+
+
+class ActivityResponse(BaseModel):
+    id: UUID
+    plan_id: UUID
+    title: str
+    description: str | None
+    department_id: UUID | None
+    department_name: str | None
+    owner_user_id: UUID | None
+    owner_name: str | None
+    start_date: date | None
+    due_date: date
+    status: ActivityStatus
+    overdue: bool
+    progress_note: str | None
+    completed_at: datetime | None
+    criteria: list[LinkedCriterion]
+    evidence: list[ActivityDocument]
+    # May report progress and attach evidence / may edit the activity itself.
+    can_update: bool
+    can_edit: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class ActivityDetail(ActivityResponse):
+    history: list[EvidenceHistoryEntry]
+
+
+class PlanCounts(BaseModel):
+    total: int = 0
+    planned: int = 0
+    in_progress: int = 0
+    done: int = 0
+    cancelled: int = 0
+    overdue: int = 0
+    progress_pct: float = 0.0
+
+
+class PlanSummary(BaseModel):
+    id: UUID
+    title: str
+    academic_year: str
+    description: str | None
+    status: PlanStatus
+    approved_by_name: str | None
+    approved_at: datetime | None
+    counts: PlanCounts
+    created_at: datetime
+
+
+class PlanDetail(PlanSummary):
+    activities: list[ActivityResponse]
+    can_manage: bool
+    can_approve: bool
+
+
+class SuggestResult(BaseModel):
+    created: int
+    plan: PlanDetail
+
+
+class Person(BaseModel):
+    id: UUID
+    name: str
+    email: str
+    department_id: UUID | None
+    department_name: str | None

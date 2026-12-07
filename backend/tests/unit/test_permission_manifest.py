@@ -142,6 +142,8 @@ def test_full_access_roles_include_every_seeded_permission():
 
     assert roles_by_name["Super Admin"] == all_codes
     # The IQAC reviews programs' evidence, so coordinators may upload it but not verify it
-    # or change the quality framework.
-    iqac_only = {"iqac.evidence.verify", "iqac.framework.manage"}
+    # change the quality framework or write the IQAC work plan.
+    iqac_only = {
+        "iqac.evidence.verify", "iqac.framework.manage", "iqac.plan.manage", "iqac.plan.approve",
+    }
     assert roles_by_name["Program Coordinator"] == all_codes - iqac_only

@@ -18,6 +18,8 @@ export type IqacCriterion = {
   order_index: number
   coverage: CoverageStatus
   counts: CoverageCounts
+  /** Open work-plan activities serving this criterion. */
+  planned: number
 }
 
 export type IqacStandard = {
@@ -44,6 +46,8 @@ export type FrameworkSummary = {
   expired: number
   missing: number
   readiness_pct: number
+  /** Criteria not met that no open activity addresses. */
+  unplanned_gaps: number
 }
 
 export type FrameworkDetail = FrameworkSummary & { standard_list: IqacStandard[] }
@@ -120,6 +124,8 @@ export type IqacMe = {
   can_upload: boolean
   can_review: boolean
   can_manage_framework: boolean
+  can_manage_plan: boolean
+  can_approve_plan: boolean
   department_id: string | null
   document_types: string[]
 }
@@ -164,6 +170,80 @@ const query = (params: Record<string, string | undefined>) => {
   const text = search.toString()
   return text ? `?${text}` : ""
 }
+
+// ── Work plan ────────────────────────────────────────────────────────────────
+
+export type PlanStatus = "DRAFT" | "APPROVED" | "CLOSED"
+export type ActivityStatus = "PLANNED" | "IN_PROGRESS" | "DONE" | "CANCELLED"
+
+export type Activity = {
+  id: string
+  plan_id: string
+  title: string
+  description: string | null
+  department_id: string | null
+  department_name: string | null
+  owner_user_id: string | null
+  owner_name: string | null
+  start_date: string | null
+  due_date: string
+  status: ActivityStatus
+  overdue: boolean
+  progress_note: string | null
+  completed_at: string | null
+  criteria: LinkedCriterion[]
+  evidence: { id: string; title: string; status: EvidenceStatus }[]
+  can_update: boolean
+  can_edit: boolean
+  created_at: string
+  updated_at: string
+}
+
+export type ActivityDetail = Activity & { history: EvidenceHistoryEntry[] }
+
+export type PlanCounts = {
+  total: number
+  planned: number
+  in_progress: number
+  done: number
+  cancelled: number
+  overdue: number
+  progress_pct: number
+}
+
+export type PlanSummary = {
+  id: string
+  title: string
+  academic_year: string
+  description: string | null
+  status: PlanStatus
+  approved_by_name: string | null
+  approved_at: string | null
+  counts: PlanCounts
+  created_at: string
+}
+
+export type PlanDetail = PlanSummary & { activities: Activity[]; can_manage: boolean; can_approve: boolean }
+
+export type Person = {
+  id: string
+  name: string
+  email: string
+  department_id: string | null
+  department_name: string | null
+}
+
+export type ActivityInput = {
+  title: string
+  description?: string | null
+  department_id?: string | null
+  owner_user_id?: string | null
+  start_date?: string | null
+  due_date: string
+  criterion_ids: string[]
+}
+
+export type PlanFilters = { status?: ActivityStatus; department_id?: string; mine?: boolean; overdue?: boolean }
 
 export const DOCUMENT_TYPE_LABELS: Record<string, string> = {
   POLICY: "Policy",
@@ -235,6 +315,38 @@ export const iqacApi = {
   archive: async (id: string) => {
     await apiFetch(`${API}/evidence/${id}`, { method: "DELETE" })
   },
+  people: () => json<Person[]>("/people"),
+  plans: () => json<PlanSummary[]>("/plans"),
+  plan: (id: string, filters: PlanFilters = {}) =>
+    json<PlanDetail>(`/plans/${id}${query({
+      status: filters.status,
+      department_id: filters.department_id,
+      mine: filters.mine ? "true" : undefined,
+      overdue: filters.overdue ? "true" : undefined,
+    })}`),
+  createPlan: (body: { title: string; academic_year: string; description?: string }) =>
+    send<PlanDetail>("/plans", "POST", body),
+  approvePlan: (id: string) => send<PlanDetail>(`/plans/${id}/approve`, "POST"),
+  closePlan: (id: string) => send<PlanDetail>(`/plans/${id}/close`, "POST"),
+  suggest: (planId: string, frameworkId: string, dueDate: string) =>
+    send<{ created: number; plan: PlanDetail }>(`/plans/${planId}/suggest`, "POST", {
+      framework_id: frameworkId,
+      due_date: dueDate,
+    }),
+  addActivity: (planId: string, body: ActivityInput) =>
+    send<ActivityDetail>(`/plans/${planId}/activities`, "POST", body),
+  activity: (id: string) => json<ActivityDetail>(`/activities/${id}`),
+  updateActivity: (id: string, body: Partial<ActivityInput>) =>
+    send<ActivityDetail>(`/activities/${id}`, "PATCH", body),
+  deleteActivity: async (id: string) => {
+    await apiFetch(`${API}/activities/${id}`, { method: "DELETE" })
+  },
+  progress: (id: string, status: ActivityStatus, note?: string) =>
+    send<ActivityDetail>(`/activities/${id}/progress`, "POST", { status, note: note || null }),
+  setActivityEvidence: (id: string, documentIds: string[]) =>
+    send<ActivityDetail>(`/activities/${id}/evidence`, "PUT", { document_ids: documentIds }),
+  criterionActivities: (criterionId: string) => json<Activity[]>(`/criteria/${criterionId}/activities`),
+
   download: async (id: string, versionId?: string) => {
     const link = await json<{ url: string; filename: string }>(
       `/evidence/${id}/download${query({ version_id: versionId })}`,

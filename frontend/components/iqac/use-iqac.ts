@@ -12,6 +12,11 @@ export const iqacKeys = {
   evidence: (filters: object) => ["iqac", "evidence", filters] as const,
   counts: ["iqac", "evidence-counts"] as const,
   detail: (id: string) => ["iqac", "evidence-detail", id] as const,
+  plans: ["iqac", "plans"] as const,
+  plan: (id: string, filters: object) => ["iqac", "plan", id, filters] as const,
+  activity: (id: string) => ["iqac", "activity", id] as const,
+  people: ["iqac", "people"] as const,
+  criterionActivities: (id: string) => ["iqac", "criterion-activities", id] as const,
 }
 
 export function useIqacMe() {

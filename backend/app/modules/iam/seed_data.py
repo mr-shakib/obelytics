@@ -102,6 +102,8 @@ ALL_PERMISSIONS: list[dict] = [
     {"code": "iqac.evidence.upload",          "module": "iqac",         "description": "Upload evidence documents for your department and link them to criteria"},
     {"code": "iqac.evidence.verify",          "module": "iqac",         "description": "Verify or reject evidence documents; manage every department's evidence"},
     {"code": "iqac.framework.manage",         "module": "iqac",         "description": "Install and edit quality frameworks, standards and criteria"},
+    {"code": "iqac.plan.manage",              "module": "iqac",         "description": "Write the IQAC work plan: plans, activities, owners and due dates"},
+    {"code": "iqac.plan.approve",             "module": "iqac",         "description": "Approve and close the IQAC work plan"},
     # ── Student self-service ──────────────────────────────────────────────────
     {"code": "student.profile.read.own",      "module": "iam",          "description": "View own student profile"},
     {"code": "student.curriculum.read.own",   "module": "curriculum",   "description": "View own enrolled curriculum"},
@@ -140,7 +142,10 @@ ROLES: list[dict] = [
         # stands apart from the programs it reviews; coordinators read and upload.
         "permissions": [
             p["code"] for p in ALL_PERMISSIONS
-            if p["code"] not in ("iqac.evidence.verify", "iqac.framework.manage")
+            if p["code"] not in (
+                "iqac.evidence.verify", "iqac.framework.manage",
+                "iqac.plan.manage", "iqac.plan.approve",
+            )
         ],
     },
     {
@@ -227,6 +232,7 @@ ROLES: list[dict] = [
         "description": "Leads the IQAC: quality frameworks, evidence review, the institution's quality status",
         "permissions": [
             "iqac.read", "iqac.evidence.upload", "iqac.evidence.verify", "iqac.framework.manage",
+            "iqac.plan.manage", "iqac.plan.approve",
             "notification.read.own",
         ],
     },
@@ -234,7 +240,7 @@ ROLES: list[dict] = [
         "name": _IQO,
         "description": "Runs the IQAC's daily work: collects and verifies evidence from every department",
         "permissions": [
-            "iqac.read", "iqac.evidence.upload", "iqac.evidence.verify",
+            "iqac.read", "iqac.evidence.upload", "iqac.evidence.verify", "iqac.plan.manage",
             "notification.read.own",
         ],
     },

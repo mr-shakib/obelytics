@@ -6,6 +6,11 @@
   of their own department and the ones they own; they see those, and every verified
   document.
 - Everyone else with ``iqac.read`` (External Reviewers) sees verified documents only.
+
+Work plan: ``iqac.plan.manage`` (IQAC Director, IQAC Officer) writes plans and
+activities, ``iqac.plan.approve`` (IQAC Director) approves a plan. An activity's owner,
+and the QA focal person of its department, report its progress and attach evidence.
+Everyone with IQAC access reads the plan.
 """
 from dataclasses import dataclass
 from uuid import UUID
@@ -20,6 +25,8 @@ READ = "iqac.read"
 UPLOAD = "iqac.evidence.upload"
 VERIFY = "iqac.evidence.verify"
 MANAGE = "iqac.framework.manage"
+PLAN_MANAGE = "iqac.plan.manage"
+PLAN_APPROVE = "iqac.plan.approve"
 
 
 @dataclass(frozen=True)
@@ -32,6 +39,9 @@ class IqacAccess:
     can_manage_framework: bool = False
     # Super Admins may verify a document they uploaded themselves; nobody else may.
     may_self_review: bool = False
+    # Work plan: write plans and activities; approve a plan.
+    can_manage_plan: bool = False
+    can_approve_plan: bool = False
 
     def visible(self):
         """SQL filter: the documents this user may see."""
@@ -70,6 +80,7 @@ def access_for(user: User, manifest: PermissionManifestResponse) -> IqacAccess:
         return IqacAccess(
             user.organization_id, user.id, user.department_id,
             can_upload=True, can_review=True, can_manage_framework=True, may_self_review=True,
+            can_manage_plan=True, can_approve_plan=True,
         )
     perms = set(manifest.permissions)
     return IqacAccess(
@@ -79,4 +90,6 @@ def access_for(user: User, manifest: PermissionManifestResponse) -> IqacAccess:
         can_upload=UPLOAD in perms or VERIFY in perms,
         can_review=VERIFY in perms,
         can_manage_framework=MANAGE in perms,
+        can_manage_plan=PLAN_MANAGE in perms,
+        can_approve_plan=PLAN_APPROVE in perms,
     )

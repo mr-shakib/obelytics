@@ -54,6 +54,7 @@ from app.modules.iqac.schemas import (
     StandardResponse,
     StandardUpdate,
 )
+from app.modules.iqac.workplan import planned_by_criterion
 from app.modules.org.models import Department
 
 MAX_FILE_BYTES = 10 * 1024 * 1024  # Cloudinary's limit for raw files on the free plan
@@ -140,6 +141,7 @@ class IqacService:
             )
         )).all() if standards else []
         counts = await self._coverage_counts(access, [c.id for c in criteria], department_id)
+        planned = await planned_by_criterion(self.session, [c.id for c in criteria])
 
         by_standard: dict[UUID, list[CriterionResponse]] = defaultdict(list)
         for c in sorted(criteria, key=lambda c: (c.order_index, _order_key(c.code))):
@@ -148,6 +150,7 @@ class IqacService:
                 id=c.id, standard_id=c.standard_id, code=c.code, title=c.title,
                 guidance=c.guidance, min_evidence=c.min_evidence, order_index=c.order_index,
                 coverage=coverage_status(n, c.min_evidence), counts=n,
+                planned=planned.get(c.id, 0),
             ))
         standard_list = [
             StandardResponse(
@@ -169,6 +172,10 @@ class IqacService:
             met=tally["MET"], partial=tally["PARTIAL"], pending=tally["PENDING"],
             expired=tally["EXPIRED"], missing=tally["MISSING"],
             readiness_pct=round(100 * tally["MET"] / total, 1) if total else 0.0,
+            unplanned_gaps=sum(
+                1 for items in by_standard.values() for c in items
+                if c.coverage != "MET" and not c.planned
+            ),
             standard_list=standard_list,
         )
 

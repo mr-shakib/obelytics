@@ -1,6 +1,6 @@
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
-import type { CoverageStatus, EvidenceStatus, ExpiryState } from "@/lib/api/iqac"
+import type { ActivityStatus, CoverageStatus, EvidenceStatus, ExpiryState, PlanStatus } from "@/lib/api/iqac"
 
 const GREEN = "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300"
 const AMBER = "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300"
@@ -19,6 +19,34 @@ export const EVIDENCE_STATUS_META: Record<EvidenceStatus, { label: string; class
   PENDING_REVIEW: { label: "Waiting for review", className: BLUE },
   VERIFIED: { label: "Verified", className: GREEN },
   REJECTED: { label: "Rejected", className: RED },
+}
+
+export const ACTIVITY_STATUS_META: Record<ActivityStatus, { label: string; className: string }> = {
+  PLANNED: { label: "Planned", className: "border-border bg-muted text-muted-foreground" },
+  IN_PROGRESS: { label: "In progress", className: BLUE },
+  DONE: { label: "Done", className: GREEN },
+  CANCELLED: { label: "Cancelled", className: "border-border bg-muted text-muted-foreground line-through" },
+}
+
+export const PLAN_STATUS_META: Record<PlanStatus, { label: string; className: string }> = {
+  DRAFT: { label: "Draft", className: AMBER },
+  APPROVED: { label: "Approved", className: GREEN },
+  CLOSED: { label: "Closed", className: "border-border bg-muted text-muted-foreground" },
+}
+
+export function ActivityStatusBadge({ status, overdue }: { status: ActivityStatus; overdue?: boolean }) {
+  const meta = ACTIVITY_STATUS_META[status]
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1">
+      <Badge variant="outline" className={cn("font-normal", meta.className)}>{meta.label}</Badge>
+      {overdue && <Badge variant="outline" className={cn("font-normal", RED)}>Overdue</Badge>}
+    </span>
+  )
+}
+
+export function PlanStatusBadge({ status }: { status: PlanStatus }) {
+  const meta = PLAN_STATUS_META[status]
+  return <Badge variant="outline" className={cn("font-normal", meta.className)}>{meta.label}</Badge>
 }
 
 export function CoverageBadge({ status, className }: { status: CoverageStatus; className?: string }) {

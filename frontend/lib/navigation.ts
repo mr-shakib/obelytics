@@ -36,6 +36,7 @@ import {
   FileUp,
   Award,
   Archive,
+  CalendarCheck,
 } from "lucide-react"
 import type { LucideIcon } from "lucide-react"
 import { FYDP_GUIDEBOOK_ENABLED } from "@/lib/features"
@@ -98,6 +99,7 @@ export const NAV_ITEMS: NavItem[] = [
   // Quality assurance (IQAC): standards with evidence coverage, and the evidence vault.
   { label: "Quality Standards", href: "/iqac/standards", icon: Award, permission: "iqac.read", group: "Quality" },
   { label: "Evidence Vault", href: "/iqac/evidence", icon: Archive, permission: "iqac.read", group: "Quality" },
+  { label: "Work Plan", href: "/iqac/plan", icon: CalendarCheck, permission: "iqac.read", group: "Quality" },
 
   // Reports & Accreditation
   { label: "Accreditation Evidence", href: "/evidence", icon: FileText, permission: "accreditation.read", group: "Reports" },
@@ -149,7 +151,7 @@ const FYDP_FOCUS_NAV_HREFS = ["/fydp", "/fydp-marks", "/notifications"]
 
 // IQAC staff, department QA focal persons and external reviewers who hold no academic
 // role get the quality workspace alone.
-const IQAC_FOCUS_NAV_HREFS = ["/iqac/standards", "/iqac/evidence", "/notifications"]
+const IQAC_FOCUS_NAV_HREFS = ["/iqac/standards", "/iqac/evidence", "/iqac/plan", "/notifications"]
 
 export function isIqacFocusView(permissions: string[]) {
   return (

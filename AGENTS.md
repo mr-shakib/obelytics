@@ -96,7 +96,7 @@ frontend/
 
 ## Testing
 
-- The full suite passes (546 tests, 2026-12-08); keep it green.
+- The full suite passes (553 tests, 2026-12-08); keep it green.
 - Tests use a **separate `obelytics_test` database** (auto-created from main DB name + `_test` suffix)
 - Docker must be running for tests
 - pytest-asyncio with `asyncio_mode = "auto"` and session-scoped event loop
@@ -106,7 +106,7 @@ frontend/
 
 ## Migrations
 
-- Sequential naming: `0001_description.py` through `0068_...`
+- Sequential naming: `0001_description.py` through `0069_...`
 - Auto-generate from model changes: `alembic revision --autogenerate -m "what changed"`
 - Always review generated file in `migrations/versions/` before applying
 - Run from `backend/` with venv activated
@@ -141,7 +141,7 @@ FYDP (`THESIS_DEFENSE`, shown as "FYDP") courses are marked once per CO, like a 
 
 ## IQAC (quality assurance)
 
-`backend/app/modules/iqac/` keeps quality frameworks and the evidence repository. A framework (standards and criteria) is data stored per organization; `bac.py` is the BAC template (10 standards, 66 criteria, taken from a 2025 BAC training deck: check against BAC's official manual), installed with `POST /iqac/frameworks/bac` and editable afterwards. Evidence documents are uploaded once (a file already in the repository is refused by its SHA-256), kept as numbered versions in Cloudinary (raw folder `iqac`), and linked to any number of criteria. A document is PENDING_REVIEW until an IQAC reviewer verifies or rejects it (with a reason); a new version sends it back to review, and nobody but a Super Admin may review a version they uploaded. A criterion is MET when it has `min_evidence` verified documents that haven't passed `valid_until`; coverage is computed on read. Roles: IQAC Director (everything), IQAC Officer (upload, verify), Department QA Focal Person (their department's documents), External Reviewer (read-only, verified documents only). Program Coordinators may upload but not verify. Downloads use signed, expiring links when `CLOUDINARY_API_KEY`/`_SECRET` are set; without them the plain delivery URL is used, and Cloudinary free accounts refuse to deliver PDFs that way unless "Allow delivery of PDF and ZIP files" is on. Pages: `/iqac/standards`, `/iqac/evidence`. Synthetic demo: `python -m scripts.seed_iqac_demo --org-id <demo org>`.
+`backend/app/modules/iqac/` keeps quality frameworks and the evidence repository. A framework (standards and criteria) is data stored per organization; `bac.py` is the BAC template (10 standards, 66 criteria, taken from a 2025 BAC training deck: check against BAC's official manual), installed with `POST /iqac/frameworks/bac` and editable afterwards. Evidence documents are uploaded once (a file already in the repository is refused by its SHA-256), kept as numbered versions in Cloudinary (raw folder `iqac`), and linked to any number of criteria. A document is PENDING_REVIEW until an IQAC reviewer verifies or rejects it (with a reason); a new version sends it back to review, and nobody but a Super Admin may review a version they uploaded. A criterion is MET when it has `min_evidence` verified documents that haven't passed `valid_until`; coverage is computed on read. Roles: IQAC Director (everything), IQAC Officer (upload, verify), Department QA Focal Person (their department's documents), External Reviewer (read-only, verified documents only). Program Coordinators may upload but not verify. Downloads use signed, expiring links when `CLOUDINARY_API_KEY`/`_SECRET` are set; without them the plain delivery URL is used, and Cloudinary free accounts refuse to deliver PDFs that way unless "Allow delivery of PDF and ZIP files" is on. The work plan (`workplan.py`) is one plan per academic year: DRAFT while the IQAC (`iqac.plan.manage`: Director, Officer) writes it, APPROVED by the IQAC Director (`iqac.plan.approve`), CLOSED (read-only) at year end. Each activity has an owner (staff with IQAC access, notified when assigned), a department, a due date and the criteria it serves. Progress is reported only on an approved plan, by the owner, the department's QA focal person or the IQAC; an activity is DONE only with evidence from the vault attached, CANCELLED only with a reason, and overdue when open past its due date (computed). Each criterion shows its open activities, and a framework counts the gaps nobody is working on; "Plan for the gaps" (`POST /iqac/plans/{id}/suggest`) adds an activity for each. Pages: `/iqac/standards`, `/iqac/evidence`, `/iqac/plan`. Synthetic demo: `python -m scripts.seed_iqac_demo --org-id <demo org>`.
 
 ## CQI (continuous improvement)
 

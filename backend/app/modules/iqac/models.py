@@ -186,3 +186,106 @@ class EvidenceLink(Base):
     )
     linked_by = Column(_UUID, ForeignKey("iam.users.id", ondelete="SET NULL"), nullable=True)
     created_at = _created()
+
+
+# ── Work plan ─────────────────────────────────────────────────────────────────
+#
+# The IQAC's annual plan: activities, each with an owner, a department, a due date and
+# the criteria it serves. An activity is DONE only with evidence attached as proof.
+# "Overdue" is not stored: an open activity past its due date is overdue.
+
+PLAN_STATUSES = ("DRAFT", "APPROVED", "CLOSED")
+ACTIVITY_STATUSES = ("PLANNED", "IN_PROGRESS", "DONE", "CANCELLED")
+
+
+class WorkPlan(Base):
+    __tablename__ = "work_plans"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "academic_year", name="uq_iqac_plan_org_year"),
+        CheckConstraint("status IN ('DRAFT','APPROVED','CLOSED')", name="chk_iqac_plan_status"),
+        {"schema": "iqac"},
+    )
+
+    id = _id()
+    organization_id = _org()
+    title = Column(String(200), nullable=False)
+    academic_year = Column(String(20), nullable=False)
+    description = Column(Text, nullable=True)
+    status = Column(String(20), nullable=False, server_default="DRAFT")
+    approved_by = Column(_UUID, ForeignKey("iam.users.id", ondelete="SET NULL"), nullable=True)
+    approved_at = Column(DateTime(timezone=True), nullable=True)
+    created_by = Column(_UUID, ForeignKey("iam.users.id", ondelete="SET NULL"), nullable=True)
+    created_at = _created()
+    updated_at = _updated()
+
+
+class PlanActivity(Base):
+    __tablename__ = "activities"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('PLANNED','IN_PROGRESS','DONE','CANCELLED')",
+            name="chk_iqac_activity_status",
+        ),
+        CheckConstraint("start_date IS NULL OR start_date <= due_date",
+                        name="chk_iqac_activity_dates"),
+        {"schema": "iqac"},
+    )
+
+    id = _id()
+    organization_id = _org()
+    plan_id = Column(
+        _UUID, ForeignKey("iqac.work_plans.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    title = Column(String(300), nullable=False)
+    description = Column(Text, nullable=True)
+    department_id = Column(
+        _UUID, ForeignKey("org.departments.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    owner_user_id = Column(
+        _UUID, ForeignKey("iam.users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    start_date = Column(Date, nullable=True)
+    due_date = Column(Date, nullable=False)
+    status = Column(String(20), nullable=False, server_default="PLANNED")
+    progress_note = Column(Text, nullable=True)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+    created_by = Column(_UUID, ForeignKey("iam.users.id", ondelete="SET NULL"), nullable=True)
+    created_at = _created()
+    updated_at = _updated()
+
+
+class ActivityCriterion(Base):
+    __tablename__ = "activity_criteria"
+    __table_args__ = (
+        UniqueConstraint("activity_id", "criterion_id", name="uq_iqac_activity_criterion"),
+        {"schema": "iqac"},
+    )
+
+    id = _id()
+    organization_id = _org()
+    activity_id = Column(
+        _UUID, ForeignKey("iqac.activities.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    criterion_id = Column(
+        _UUID, ForeignKey("iqac.criteria.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+
+
+class ActivityEvidence(Base):
+    __tablename__ = "activity_evidence"
+    __table_args__ = (
+        UniqueConstraint("activity_id", "document_id", name="uq_iqac_activity_evidence"),
+        {"schema": "iqac"},
+    )
+
+    id = _id()
+    organization_id = _org()
+    activity_id = Column(
+        _UUID, ForeignKey("iqac.activities.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    document_id = Column(
+        _UUID, ForeignKey("iqac.evidence_documents.id", ondelete="CASCADE"), nullable=False,
+        index=True,
+    )
+    attached_by = Column(_UUID, ForeignKey("iam.users.id", ondelete="SET NULL"), nullable=True)
+    created_at = _created()
