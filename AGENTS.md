@@ -96,7 +96,7 @@ frontend/
 
 ## Testing
 
-- The full suite passes (484 tests, 2026-12-04); keep it green.
+- The full suite passes (522 tests, 2026-12-08); keep it green.
 - Tests use a **separate `obelytics_test` database** (auto-created from main DB name + `_test` suffix)
 - Docker must be running for tests
 - pytest-asyncio with `asyncio_mode = "auto"` and session-scoped event loop
