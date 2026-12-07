@@ -45,6 +45,9 @@ type RawOffering = { id: string; course_id: string }
 const EXAM_LABEL: Record<string, string> = { MID: "Mid Term", FINAL: "Final Exam" }
 const EMPTY_QUESTION: DraftQuestion = { label: "", max_marks: "", course_outcome_id: "" }
 
+/** "co 1" → "CO1", to match a course outcome to the FYDP course's CO marks. */
+const coKey = (code: string) => code.replace(/\s+/g, "").toUpperCase().replace(/^CO0*(\d+)$/, "CO$1")
+
 // ── Configure Questions Dialog ────────────────────────────────────────────────
 // Two-step dialog: set how many marks each CO is worth, then map individual
 // exam questions to COs. Shared by both MID and FINAL at the course level.
@@ -56,6 +59,7 @@ function ConfigureQuestionsDialog({
   examLabel,
   coWiseOnly = false,
   totalMarks,
+  defaultCoMarks,
   onSave,
   saving,
   saved,
@@ -66,6 +70,8 @@ function ConfigureQuestionsDialog({
   examLabel?: string
   coWiseOnly?: boolean
   totalMarks: number
+  /** FYDP courses: the course's CO marks, offered while nothing is set up yet. */
+  defaultCoMarks?: Record<string, number>
   onSave: (questions: DraftQuestion[]) => void
   saving: boolean
   saved: boolean
@@ -96,10 +102,11 @@ function ConfigureQuestionsDialog({
       const sum = questions
         .filter((q) => q.course_outcome_id === co.id)
         .reduce((s, q) => s + Number(q.max_marks), 0)
-      targets[co.id] = sum > 0 ? String(sum) : ""
+      const fallback = questions.length === 0 ? defaultCoMarks?.[coKey(co.code)] : undefined
+      targets[co.id] = sum > 0 ? String(sum) : fallback ? String(fallback) : ""
     }
     setCoTargets(targets)
-  }, [open, questions, courseOutcomes])
+  }, [open, questions, courseOutcomes, defaultCoMarks])
 
   useEffect(() => {
     if (saved) setOpen(false)
@@ -378,6 +385,7 @@ function CourseExamConfig({
   coWiseOnly,
   courseOutcomes,
   totalMarks,
+  defaultCoMarks,
 }: {
   offeringIds: string[]
   examType: "MID" | "FINAL"
@@ -385,6 +393,7 @@ function CourseExamConfig({
   coWiseOnly?: boolean
   courseOutcomes: CourseOutcome[]
   totalMarks: number
+  defaultCoMarks?: Record<string, number>
 }) {
   const qc = useQueryClient()
   const canonicalId = offeringIds[0] ?? ""
@@ -449,6 +458,7 @@ function CourseExamConfig({
       examLabel={examLabel}
       coWiseOnly={coWiseOnly}
       totalMarks={totalMarks}
+      defaultCoMarks={defaultCoMarks}
       onSave={(draft) => saveQuestionsMutation.mutate(draft)}
       saving={saveQuestionsMutation.isPending}
       saved={saveQuestionsMutation.isSuccess}
@@ -480,9 +490,21 @@ export function QuestionConfigCard({
     queryKey: queryKeys.courses.detail(courseId),
     queryFn: async () => {
       const { data } = await apiClient.GET(`/courses/${courseId}` as never)
-      return (data as unknown) as { id: string; course_type: string }
+      return (data as unknown) as {
+        id: string
+        course_type: string
+        fydp_co_marks?: { code: string; max_marks: string | number }[] | null
+      }
     },
   })
+  const savedCoMarks = course?.fydp_co_marks
+  const fydpCoMarks = useMemo(
+    () =>
+      savedCoMarks?.length
+        ? Object.fromEntries(savedCoMarks.map((m) => [coKey(m.code), Number(m.max_marks)]))
+        : undefined,
+    [savedCoMarks],
+  )
   const isLab = course?.course_type === "LAB"
   // FYDP (thesis/defense) courses: marks per CO, entered per student, no exam questions.
   const isThesis = course?.course_type === "THESIS_DEFENSE"
@@ -522,7 +544,7 @@ export function QuestionConfigCard({
             {isLab
               ? "Set the CO-wise marks for the Lab Final once at the course level — the same configuration is applied to all sections automatically. Section teachers enter marks per CO."
               : isThesis
-                ? "Set how many marks each CO carries in the FYDP once at the course level — the same configuration is applied to all sections automatically. Then upload the final marks from the FYDP platform for every section at once, or let section teachers enter or upload their own section's marks."
+                ? "Each CO's full marks come from the course (FYDP CO Marks on the course page) and are set up in a section the first time its marks are uploaded. You can also apply them to all sections here. The FYDP Committee uploads the final marks for every section at once (FYDP Marks); section teachers can enter or upload their own section's marks."
                 : "Configure exam questions once at the course level — the same questions are applied to all sections automatically."}
           </p>
           {isLoading ? (
@@ -555,6 +577,7 @@ export function QuestionConfigCard({
                       coWiseOnly
                       courseOutcomes={courseOutcomes}
                       totalMarks={0}
+                      defaultCoMarks={fydpCoMarks}
                     />
                     {showFydpUpload && <FydpMarksUploadDialog courseId={courseId} />}
                   </>

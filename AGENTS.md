@@ -96,7 +96,7 @@ frontend/
 
 ## Testing
 
-- The full suite passes (523 tests, 2026-12-08); keep it green.
+- The full suite passes (526 tests, 2026-12-08); keep it green.
 - Tests use a **separate `obelytics_test` database** (auto-created from main DB name + `_test` suffix)
 - Docker must be running for tests
 - pytest-asyncio with `asyncio_mode = "auto"` and session-scoped event loop
@@ -106,7 +106,7 @@ frontend/
 
 ## Migrations
 
-- Sequential naming: `0001_description.py` through `0065_...`
+- Sequential naming: `0001_description.py` through `0066_...`
 - Auto-generate from model changes: `alembic revision --autogenerate -m "what changed"`
 - Always review generated file in `migrations/versions/` before applying
 - Run from `backend/` with venv activated
@@ -131,11 +131,13 @@ The integrity auditor (`backend/app/modules/integrity/`) reads papers and runs a
 
 ## FYDP (Final Year Design Project)
 
+**Hidden from the site** (`FYDP_GUIDEBOOK_ENABLED = false` in `frontend/lib/features.ts`): the department runs the FYDP on another platform and only uploads marks (next section). The code, API and tests stay; flip the flag to bring back the pages and navigation.
+
 `backend/app/modules/fydp/` runs the department's FYDP guidebook: groups, the five checkpoints (proposal, Title Defense, Phase-I, Pre-Defense, Final Defense), boards, per-CO marks from supervisor and examiner, deliverables, supervision follow-ups and the Pre-Defense readiness check. The guidebook's rules are data in `guidebook.py` (v2.1) and are stored per organization as a policy; the gates in `gates.py` are pure functions. Decided marks reach OBE attainment through `obe_link.py`, never by writing attainment directly. See `docs/fydp.md`. The guidebook PDF is an official university document: it lives in `private/`.
 
 ## FYDP marks
 
-FYDP (`THESIS_DEFENSE`) courses are marked once per CO, like a lab final: FINAL marksheet columns, one per CO. The FYDP itself runs on another platform, so the final marks usually arrive as a spreadsheet: `/fydp-marks/*` (`backend/app/modules/assessment/fydp_import.py` reads the file, `fydp_import_service.py` checks and saves it). Coordinators upload for every section of a course and semester; section teachers for their own section. Nothing is saved until the same file passes the check again on import, and the marksheet rules apply (section teacher scope, locked results, active semester). Absent means absent for the whole FYDP, as in the marksheet.
+FYDP (`THESIS_DEFENSE`, shown as "FYDP") courses are marked once per CO, like a lab final: FINAL marksheet columns, one per CO. Each CO's full marks are set on the course when it is created (`courses.fydp_co_marks`, CO1–CO12). The FYDP itself runs on another platform, so the final marks arrive as a spreadsheet: `/fydp-marks/*` (`backend/app/modules/assessment/fydp_import.py` reads the file, `fydp_import_service.py` checks and saves it). A section without FYDP columns gets them from the course's CO marks on its first upload (or, if the course has none, from headers like "CO1 (10)"). The FYDP Committee (`fydp.marks.upload`, page `/fydp-marks`) and coordinators upload for every section of a course and semester; section teachers for their own section. Nothing is saved until the same file passes the check again on import, and the marksheet rules apply (section teacher scope, locked results, active semester). Absent means absent for the whole FYDP, as in the marksheet.
 
 ## CQI (continuous improvement)
 

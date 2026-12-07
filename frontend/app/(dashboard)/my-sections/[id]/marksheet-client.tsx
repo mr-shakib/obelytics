@@ -21,6 +21,7 @@ import { MarksCoPoPanel } from "./marks-co-po-panel"
 import { RosterPanel } from "./roster-panel"
 import { QuestionConfigCard } from "@/app/(dashboard)/courses/[id]/assessment/course-assessment-question-config"
 import { FydpMarksUploadDialog } from "@/components/courses/fydp-marks-upload-dialog"
+import { FYDP_GUIDEBOOK_ENABLED } from "@/lib/features"
 
 type MySection = {
   section_offering_id: string
@@ -257,7 +258,9 @@ export function MarksheetClient({ sectionOfferingId }: Props) {
                 {isLab
                   ? "Enter Lab Final marks before submitting"
                   : isThesis
-                    ? "Enter or upload the FYDP marks, or compile them on the FYDP page, before submitting"
+                    ? FYDP_GUIDEBOOK_ENABLED
+                      ? "Enter or upload the FYDP marks, or compile them on the FYDP page, before submitting"
+                      : "Enter or upload the FYDP marks before submitting"
                     : "Enter both MID and FINAL marks before submitting"}
               </div>
             )}

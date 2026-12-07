@@ -39,6 +39,13 @@ import {
 import { apiClient } from "@/lib/api/client"
 import { queryKeys } from "@/lib/query-keys"
 import { usePermission } from "@/hooks/use-permission"
+import {
+  FydpCoMarksEditor,
+  emptyFydpCoMarks,
+  fydpCoMarksPayload,
+  fydpCoMarksProblem,
+  type FydpCoMarksDraft,
+} from "@/components/courses/fydp-co-marks-editor"
 
 type Course = {
   id: string
@@ -60,7 +67,7 @@ type ModuleLeaderAssignment = { course_id: string }
 const COURSE_TYPE_LABELS: Record<string, string> = {
   THEORY: "Theory",
   LAB: "Lab",
-  THESIS_DEFENSE: "Final Year Thesis Defense",
+  THESIS_DEFENSE: "FYDP (Final Year Design Project)",
 }
 
 const schema = z.object({
@@ -83,6 +90,9 @@ export function CoursesClient() {
   const [selCategoryId, setSelCategoryId] = useState("")
   const [selCourseType, setSelCourseType] = useState("")
   const [selPrereqIds, setSelPrereqIds] = useState<string[]>([])
+  // FYDP courses: each CO's full marks, set here when the course is created.
+  const [coMarks, setCoMarks] = useState<FydpCoMarksDraft>(emptyFydpCoMarks)
+  const [coMarksError, setCoMarksError] = useState<string | null>(null)
   const [search, setSearch] = useState("")
   const [categoryFilter, setCategoryFilter] = useState("__all__")
   const [typeFilter, setTypeFilter] = useState("__all__")
@@ -210,8 +220,14 @@ export function CoursesClient() {
     defaultValues: { code: "", title: "", credits: 0, theory_hours: 0, lab_hours: 0, description: "" },
   })
 
+  const resetCoMarks = () => {
+    setCoMarks(emptyFydpCoMarks())
+    setCoMarksError(null)
+  }
+
   const mutation = useMutation({
     mutationFn: async (values: FormValues) => {
+      const isFydp = values.course_type === "THESIS_DEFENSE"
       const { data } = await apiClient.POST("/courses" as never, {
         body: {
           code: values.code,
@@ -222,6 +238,7 @@ export function CoursesClient() {
           theory_hours: values.theory_hours,
           lab_hours: values.lab_hours,
           description: values.description || undefined,
+          fydp_co_marks: isFydp ? fydpCoMarksPayload(coMarks) : undefined,
         },
       } as never)
       const created = (data as unknown) as { id: string }
@@ -242,10 +259,20 @@ export function CoursesClient() {
       setSelCategoryId("")
       setSelCourseType("")
       setSelPrereqIds([])
+      resetCoMarks()
       reset()
     },
     onError: () => toast.error("Failed to create course"),
   })
+
+  const submit = (values: FormValues) => {
+    if (values.course_type === "THESIS_DEFENSE") {
+      const problem = fydpCoMarksProblem(coMarks)
+      setCoMarksError(problem)
+      if (problem) return
+    }
+    mutation.mutate(values)
+  }
 
   return (
     <div>
@@ -265,6 +292,7 @@ export function CoursesClient() {
                   setSelPrereqIds([])
                   setNewCategoryOpen(false)
                   setNewCategoryName("")
+                  resetCoMarks()
                   reset()
                 }
               }}
@@ -273,13 +301,13 @@ export function CoursesClient() {
                 <Plus className="h-4 w-4" />
                 New Course
               </DialogTrigger>
-              <DialogContent className="sm:max-w-lg">
+              <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
                 <DialogHeader>
                   <DialogTitle>Create Course</DialogTitle>
                 </DialogHeader>
                 <form
                   id="create-course-form"
-                  onSubmit={handleSubmit((v) => mutation.mutate(v))}
+                  onSubmit={handleSubmit(submit)}
                   className="space-y-4 py-2"
                 >
                   <div className="grid grid-cols-2 gap-4">
@@ -385,6 +413,7 @@ export function CoursesClient() {
                         } else if (v === "LAB") {
                           setValue("theory_hours", 0, { shouldValidate: true })
                         }
+                        setCoMarksError(null)
                       }}
                     >
                       <SelectTrigger className="w-full">
@@ -404,6 +433,26 @@ export function CoursesClient() {
                       <p className="text-sm text-destructive">{errors.course_type.message}</p>
                     )}
                   </div>
+                  {selCourseType === "THESIS_DEFENSE" && (
+                    <div className="space-y-2 rounded-lg border bg-muted/30 p-3">
+                      <div>
+                        <Label>CO-wise full marks</Label>
+                        <p className="mt-0.5 text-xs text-muted-foreground">
+                          How many marks each of the 12 COs carries. The FYDP Committee&apos;s marks
+                          file is checked against these, and each section&apos;s marksheet gets one
+                          column per CO.
+                        </p>
+                      </div>
+                      <FydpCoMarksEditor
+                        value={coMarks}
+                        onChange={(next) => {
+                          setCoMarks(next)
+                          setCoMarksError(null)
+                        }}
+                      />
+                      {coMarksError && <p className="text-sm text-destructive">{coMarksError}</p>}
+                    </div>
+                  )}
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-2">
                       <Label htmlFor="theory_hours">Theory Hours</Label>

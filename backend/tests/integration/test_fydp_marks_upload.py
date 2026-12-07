@@ -416,3 +416,163 @@ async def test_only_fydp_courses_take_an_upload(
     assert resp.status_code == 409
     resp = await client.get(f"{BASE}/terms", headers=auth_headers, params={"course_id": str(c["course_id"])})
     assert resp.status_code == 409
+
+
+# ── CO marks set on the course; the FYDP Committee uploads ───────────────────
+
+async def _login_as(client, db: AsyncSession, role_name: str) -> dict:
+    from app.core.security import hash_password
+    from app.modules.iam.models import PasswordCredential, Role, UserRoleAssignment
+
+    role = (await db.execute(select(Role).where(
+        Role.organization_id == TEST_ORG_ID, Role.name == role_name,
+    ))).scalar_one()
+    sfx = uuid.uuid4().hex[:8]
+    email = f"fydp.{sfx}@staff.example.edu"
+    user = User(organization_id=TEST_ORG_ID, email=email, full_name=f"{role_name} {sfx}",
+                employee_id=f"F{sfx}", status="ACTIVE")
+    db.add(user)
+    await db.flush()
+    db.add(PasswordCredential(user_id=user.id, hashed_password=hash_password("Staff@123"),
+                              must_change_password=False))
+    db.add(UserRoleAssignment(user_id=user.id, role_id=role.id, scope_type="GLOBAL"))
+    await db.commit()
+    resp = await client.post("/api/v1/auth/login", json={"email": email, "password": "Staff@123"})
+    assert resp.status_code == 200, resp.text
+    return {"Authorization": f"Bearer {resp.json()['access_token']}"}
+
+
+async def _set_course_marks(db: AsyncSession, c: dict, marks) -> None:
+    course = await db.get(Course, c["course_id"])
+    course.fydp_co_marks = [{"code": code, "max_marks": str(m)} for code, m in marks]
+    await db.commit()
+
+
+async def test_fydp_course_takes_co_marks_when_created(
+    client: AsyncClient, db_session: AsyncSession, auth_headers,
+):
+    category = CourseCategory(organization_id=TEST_ORG_ID, name=f"Proj {uuid.uuid4().hex[:8]}")
+    db_session.add(category)
+    await db_session.commit()
+    body = {
+        "course_category_id": str(category.id), "course_type": "THESIS_DEFENSE",
+        "code": f"F{uuid.uuid4().hex[:6]}", "title": "Final Year Design Project", "credits": 6,
+        "fydp_co_marks": [{"code": f"co{n}", "max_marks": 5 + n % 3} for n in range(12, 0, -1)],
+    }
+    created = await client.post("/api/v1/courses", headers=auth_headers, json=body)
+    assert created.status_code == 201, created.text
+    course = created.json()
+    assert [m["code"] for m in course["fydp_co_marks"]] == [f"CO{n}" for n in range(1, 13)]
+    assert [float(m["max_marks"]) for m in course["fydp_co_marks"]][:3] == [6, 7, 5]
+
+    # Only FYDP courses carry them.
+    theory = await client.post("/api/v1/courses", headers=auth_headers, json={
+        **body, "course_type": "THEORY", "code": f"T{uuid.uuid4().hex[:6]}",
+    })
+    assert theory.status_code == 422
+    repeated = await client.post("/api/v1/courses", headers=auth_headers, json={
+        **body, "fydp_co_marks": [{"code": "CO1", "max_marks": 5}, {"code": "co1", "max_marks": 4}],
+    })
+    assert repeated.status_code == 422
+
+    url = f"/api/v1/courses/{course['id']}"
+    changed = await client.patch(url, headers=auth_headers,
+                                 json={"fydp_co_marks": [{"code": "CO1", "max_marks": 50}]})
+    assert [(m["code"], float(m["max_marks"])) for m in changed.json()["fydp_co_marks"]] == [("CO1", 50)]
+    # Other edits keep them; an empty list clears them; so does no longer being an FYDP course.
+    kept = await client.patch(url, headers=auth_headers, json={"title": "FYDP"})
+    assert kept.json()["fydp_co_marks"] is not None
+    cleared = await client.patch(url, headers=auth_headers, json={"fydp_co_marks": []})
+    assert cleared.json()["fydp_co_marks"] is None
+    await client.patch(url, headers=auth_headers,
+                       json={"fydp_co_marks": [{"code": "CO1", "max_marks": 50}]})
+    retyped = await client.patch(url, headers=auth_headers, json={"course_type": "THEORY"})
+    assert retyped.json()["fydp_co_marks"] is None
+
+
+async def test_committee_member_uploads_using_the_course_co_marks(
+    client: AsyncClient, db_session: AsyncSession,
+):
+    c = await _fydp_course(db_session)
+    await _set_course_marks(db_session, c, (("CO1", 10), ("CO2", 10), ("CO3", 20)))
+    committee = await _login_as(client, db_session, "FYDP Committee")
+    ids = c["ids"]
+
+    listed = await client.get(f"{BASE}/courses", headers=committee)
+    assert listed.status_code == 200, listed.text
+    mine = [x for x in listed.json() if x["id"] == str(c["course_id"])]
+    assert [(m["code"], float(m["max_marks"])) for m in mine[0]["co_marks"]] == [
+        ("CO1", 10), ("CO2", 10), ("CO3", 20),
+    ]
+    assert mine[0]["terms"] == 1
+
+    # The template has every student of the course and the course's CO marks in the header.
+    template = await client.get(f"{BASE}/template", headers=committee, params=_course_params(c))
+    assert template.status_code == 200, template.text
+    sheet = load_workbook(io.BytesIO(template.content))["FYDP marks"]
+    rows = [list(r) for r in sheet.iter_rows(values_only=True)]
+    assert rows[0] == ["Student ID", "Student Name", "Section", "CO1 (10)", "CO2 (10)", "CO3 (20)"]
+    assert sorted(r[0] for r in rows[1:]) == sorted(ids.values())
+
+    # Plain CO headers are enough: full marks come from the course.
+    data = _xlsx([
+        ["Student ID", "CO1", "CO2", "CO3"],
+        [ids["A0"], 8, 7, 15], [ids["A1"], 9, 9, 19], [ids["B0"], 10, 10, 20], [ids["B1"], "A", "A", "A"],
+    ])
+    p = (await _send(client, "preview", committee, data, _course_params(c))).json()
+    assert p["errors"] == [] and p["can_import"] is True and p["sets_up_columns"] is True
+    assert [(col["code"], col["full_marks"]) for col in p["columns"]] == [
+        ("CO1", "10"), ("CO2", "10"), ("CO3", "20"),
+    ]
+    done = await _send(client, "import", committee, data, _course_params(c))
+    assert done.status_code == 200, done.text
+    assert done.json()["marks_saved"] == 12
+    saved = await _saved(db_session, c)
+    assert [saved[("A0", co)] for co in ("CO1", "CO2", "CO3")] == [8, 7, 15]
+    assert saved[("B1", "CO2")] == "A"
+
+    # Marks over a CO's full marks, a header that disagrees, or a CO the course doesn't
+    # carry: nothing is saved.
+    bad = _xlsx([["ID", "CO1 (15)", "CO2", "CO4"], [ids["A0"], 9, 11, 1]])
+    p = (await _send(client, "preview", committee, bad, _course_params(c))).json()
+    errors = "\n".join(p["errors"])
+    assert '"CO1 (15)" gives 15 full marks, but CO1 carries 10' in errors
+    assert "CO2 is 11, more than its full marks (10)" in errors
+    assert "CO4 is not a course outcome" in errors
+    assert p["can_import"] is False
+
+
+async def test_course_co_marks_let_a_section_teacher_upload_first(
+    client: AsyncClient, db_session: AsyncSession, teacher_auth_headers,
+):
+    c = await _fydp_course(db_session)
+    # The course carries CO1 and CO2 only; CO3 is an outcome it doesn't mark.
+    await _set_course_marks(db_session, c, (("CO2", 5), ("CO1", 10)))
+    teacher_id = await db_session.scalar(select(User.id).where(User.email == TEST_TEACHER_EMAIL))
+    db_session.add(FacultyAssignment(
+        section_offering_id=c["offerings"]["A"], user_id=teacher_id, role_in_course="SECTION_TEACHER",
+    ))
+    await db_session.commit()
+    ids = c["ids"]
+    own = {"section_offering_id": str(c["offerings"]["A"])}
+
+    listed = (await client.get(f"{BASE}/courses", headers=teacher_auth_headers)).json()
+    assert [x["id"] for x in listed if x["id"] == str(c["course_id"])] == [str(c["course_id"])]
+
+    extra = _xlsx([["ID", "CO1", "CO2", "CO3"], [ids["A0"], 9, 4, 3]])
+    p = (await _send(client, "preview", teacher_auth_headers, extra, own)).json()
+    assert any("CO3 has no full marks in" in e for e in p["errors"])
+
+    data = _xlsx([["ID", "CO1", "CO2"], [ids["A0"], 9, 4]])
+    done = await _send(client, "import", teacher_auth_headers, data, own)
+    assert done.status_code == 200, done.text
+    assert await _saved(db_session, c) == {("A0", "CO1"): 9, ("A0", "CO2"): 4}
+    # Section A got the course's columns, in CO order; section B is untouched.
+    labels = (await db_session.execute(
+        select(MarksheetQuestion.label, MarksheetQuestion.max_marks, MarksheetQuestion.section_offering_id)
+        .where(MarksheetQuestion.section_offering_id.in_(list(c["offerings"].values())))
+        .order_by(MarksheetQuestion.order_index)
+    )).all()
+    assert [(label, float(m), o) for label, m, o in labels] == [
+        ("CO1", 10, c["offerings"]["A"]), ("CO2", 5, c["offerings"]["A"]),
+    ]

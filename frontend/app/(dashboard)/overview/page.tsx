@@ -29,7 +29,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useAuthStore } from "@/lib/stores/auth-store"
 import { usePermissions } from "@/hooks/use-permission"
-import { isSectionTeacherView } from "@/lib/navigation"
+import { getHomeHref } from "@/lib/navigation"
 import { apiClient } from "@/lib/api/client"
 import { queryKeys } from "@/lib/query-keys"
 import { CATEGORICAL_COLORS, SEQUENTIAL_PRIMARY, STATUS_GOOD } from "@/lib/result-colors"
@@ -45,7 +45,7 @@ type ApprovalCounts = {
 const COURSE_TYPE_LABELS: Record<string, string> = {
   THEORY: "Theory",
   LAB: "Laboratory",
-  THESIS_DEFENSE: "Thesis / Defense",
+  THESIS_DEFENSE: "FYDP",
 }
 
 const RESULT_STATUS_LABELS: Record<string, string> = {
@@ -131,7 +131,9 @@ export default function OverviewPage() {
   const canReadApprovals = permissions.includes("approval.inbox.read")
 
   useEffect(() => {
-    if (isInitialized && isSectionTeacherView(permissions)) router.replace("/my-sections")
+    if (!isInitialized) return
+    const home = getHomeHref(permissions)
+    if (home !== "/overview") router.replace(home)
   }, [isInitialized, permissions, router])
 
   const curriculaQuery = useQuery({

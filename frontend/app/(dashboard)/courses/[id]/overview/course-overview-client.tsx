@@ -25,6 +25,7 @@ import { queryKeys } from "@/lib/query-keys"
 import { usePermission } from "@/hooks/use-permission"
 import type { Course, CourseObjective, BloomDomain, Prerequisite, CourseListItem, CourseCategory } from "../course-types"
 import { COURSE_TYPE_LABELS } from "../course-types"
+import { FydpCoMarksCard } from "./fydp-co-marks-card"
 
 const schema = z.object({
   code: z.string().min(1, "Code is required").max(30),
@@ -346,6 +347,10 @@ export function CourseOverviewClient({ id }: Props) {
             </CardContent>
           </Card>
         </PermissionGate>
+
+        {data.course_type === "THESIS_DEFENSE" && (
+          <FydpCoMarksCard courseId={id} saved={data.fydp_co_marks} canEdit={canEditCourse} />
+        )}
 
         <Card>
           <CardHeader><CardTitle>Course Description / Rationale</CardTitle></CardHeader>

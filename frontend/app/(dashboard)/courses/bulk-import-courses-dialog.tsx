@@ -31,7 +31,7 @@ type CourseCategory = { id: string; name: string }
 const COURSE_TYPE_LABELS: Record<string, string> = {
   THEORY: "Theory",
   LAB: "Lab",
-  THESIS_DEFENSE: "Final Year Thesis Defense",
+  THESIS_DEFENSE: "FYDP (Final Year Design Project)",
 }
 
 const TEMPLATE_COLUMNS = [
@@ -49,7 +49,7 @@ const COLUMN_GUIDE: { key: string; required: boolean; description: string; examp
   { key: "code", required: true, description: "Course code (max 30 chars); may repeat across curricula", example: "CSE101" },
   { key: "title", required: true, description: "Course title (max 255 chars)", example: "Introduction to Programming" },
   { key: "credits", required: true, description: "Credit hours (0-20, decimals allowed e.g. 1.5)", example: "3" },
-  { key: "course_type", required: true, description: "One of: THEORY, LAB, THESIS_DEFENSE", example: "THEORY" },
+  { key: "course_type", required: true, description: "One of: THEORY, LAB, FYDP (or THESIS_DEFENSE)", example: "THEORY" },
   { key: "course_category_name", required: true, description: "Category name — must match an existing category exactly", example: "Core" },
   { key: "theory_hours", required: false, description: "Weekly theory hours (default 0, decimals allowed)", example: "3" },
   { key: "lab_hours", required: false, description: "Weekly lab hours (default 0, decimals allowed)", example: "0" },
@@ -122,7 +122,8 @@ export function BulkImportCoursesDialog() {
         if (!categoryId) {
           throw new Error(`Unknown category "${categoryName}" — create it first or check spelling`)
         }
-        const courseType = String(r["course_type"] ?? "").trim().toUpperCase()
+        const typed = String(r["course_type"] ?? "").trim().toUpperCase()
+        const courseType = typed === "FYDP" ? "THESIS_DEFENSE" : typed
         if (!COURSE_TYPE_LABELS[courseType]) {
           throw new Error(`Invalid course type "${courseType}" — must be one of: ${Object.keys(COURSE_TYPE_LABELS).join(", ")}`)
         }

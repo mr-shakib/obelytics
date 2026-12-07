@@ -1,9 +1,10 @@
+import re
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, computed_field
+from pydantic import BaseModel, Field, computed_field, field_validator
 
 
 # ── Curriculum ────────────────────────────────────────────────────────────────
@@ -62,6 +63,36 @@ class CurriculumTermDefinitionResponse(BaseModel):
 
 # ── Course ────────────────────────────────────────────────────────────────────
 
+class FydpCoMark(BaseModel):
+    """The full marks one CO carries in an FYDP course."""
+
+    code: str = Field(min_length=1, max_length=20)
+    max_marks: Decimal = Field(gt=0, le=1000, decimal_places=2)
+
+    @field_validator("code")
+    @classmethod
+    def _normalize_code(cls, value: str) -> str:
+        code = "".join(value.split()).upper()
+        if not re.fullmatch(r"CO\d{1,2}", code):
+            raise ValueError("A CO code looks like CO1, CO2 … CO12")
+        return f"CO{int(code[2:])}"
+
+
+def _check_fydp_co_marks(value: list[FydpCoMark] | None) -> list[FydpCoMark] | None:
+    if value is None:
+        return None
+    codes = [item.code for item in value]
+    repeated = sorted({code for code in codes if codes.count(code) > 1})
+    if repeated:
+        raise ValueError(f"Each CO is listed once ({', '.join(repeated)} is repeated)")
+    return sorted(value, key=lambda item: int(item.code[2:]))
+
+
+FYDP_CO_MARKS_DESCRIPTION = (
+    "FYDP courses only: the full marks of each CO. An empty list clears them."
+)
+
+
 class CourseCreate(BaseModel):
     course_category_id: UUID
     course_type: Literal["THEORY", "LAB", "THESIS_DEFENSE"]
@@ -71,6 +102,11 @@ class CourseCreate(BaseModel):
     theory_hours: float = Field(default=0, ge=0)
     lab_hours: float = Field(default=0, ge=0)
     description: str | None = None
+    fydp_co_marks: list[FydpCoMark] | None = Field(
+        default=None, max_length=30, description=FYDP_CO_MARKS_DESCRIPTION
+    )
+
+    _check_co_marks = field_validator("fydp_co_marks")(_check_fydp_co_marks)
 
 
 class CourseUpdate(BaseModel):
@@ -83,6 +119,11 @@ class CourseUpdate(BaseModel):
     syllabus_content: str | None = None
     theory_hours: float | None = Field(default=None, ge=0)
     lab_hours: float | None = Field(default=None, ge=0)
+    fydp_co_marks: list[FydpCoMark] | None = Field(
+        default=None, max_length=30, description=FYDP_CO_MARKS_DESCRIPTION
+    )
+
+    _check_co_marks = field_validator("fydp_co_marks")(_check_fydp_co_marks)
 
 
 class CourseResponse(BaseModel):
@@ -97,6 +138,7 @@ class CourseResponse(BaseModel):
     lab_hours: float
     description: str | None
     syllabus_content: str | None
+    fydp_co_marks: list[FydpCoMark] | None = None
     status: str
     archived_at: datetime | None
     created_at: datetime

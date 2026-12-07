@@ -482,6 +482,22 @@ class CourseEndReportResponse(BaseModel):
 
 # ── FYDP marks upload ─────────────────────────────────────────────────────────
 
+class FydpCourseCoMark(BaseModel):
+    code: str
+    max_marks: Decimal
+
+
+class FydpCourse(BaseModel):
+    """An FYDP course to upload marks for, with each CO's full marks (set on the course)."""
+
+    id: UUID
+    code: str
+    title: str
+    co_marks: list[FydpCourseCoMark]
+    # Semesters in which the course has sections the uploader can mark.
+    terms: int
+
+
 class FydpImportTerm(BaseModel):
     id: UUID
     name: str

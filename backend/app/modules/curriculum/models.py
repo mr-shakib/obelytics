@@ -3,6 +3,7 @@ from sqlalchemy import (
     Boolean, CheckConstraint, Column, DateTime, ForeignKey, Index,
     Numeric, SmallInteger, String, Text, UniqueConstraint,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 
 from app.core.database import Base
@@ -105,6 +106,10 @@ class Course(Base):
     lab_hours = Column(sa.Float, nullable=False, server_default=sa.text("0"))
     description = Column(Text, nullable=True)
     syllabus_content = Column(Text, nullable=True)
+    # FYDP (THESIS_DEFENSE) courses only: the full marks of each CO, set when the course is
+    # created, e.g. [{"code": "CO1", "max_marks": "10"}, ...]. The FYDP marks upload sets up
+    # each section's marksheet columns from it.
+    fydp_co_marks = Column(JSONB, nullable=True)
     status = Column(String(20), nullable=False, server_default="ACTIVE")
     archived_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=sa.text("now()"))

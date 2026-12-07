@@ -15,8 +15,12 @@ import { cn } from "@/lib/utils"
 import { Skeleton } from "@/components/ui/skeleton"
 import { LanguageToggle } from "@/components/shared/language-toggle"
 import { useI18n } from "@/lib/i18n"
+import { FYDP_GUIDEBOOK_ENABLED } from "@/lib/features"
 
-const STUDENT_NAV = ["/my-curriculum", "/my-courses", "/my-results", "/my-skills", "/my-fydp", "/my-profile"]
+// "My FYDP" is hidden with the FYDP guidebook module (lib/features.ts).
+const STUDENT_NAV = ["/my-curriculum", "/my-courses", "/my-results", "/my-skills", "/my-fydp", "/my-profile"].filter(
+  (href) => FYDP_GUIDEBOOK_ENABLED || href !== "/my-fydp",
+)
 
 export default function StudentLayout({ children }: { children: React.ReactNode }) {
   const { t } = useI18n()

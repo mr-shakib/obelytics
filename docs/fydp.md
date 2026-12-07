@@ -1,5 +1,13 @@
 # FYDP — Final Year Design Project
 
+> **Status (2026-12-08): hidden from the site.** The department runs the FYDP on another platform. Obelytics only takes the final marks per CO:
+>
+> 1. A course is created with the type **FYDP (Final Year Design Project)** and the full marks of each of its 12 COs (Create Course dialog, or "FYDP CO Marks" on the course page).
+> 2. An **FYDP Committee** member (`fydp.marks.upload`) opens **FYDP Marks**, picks the course and semester, and downloads the template: every enrolled student, one column per CO with its full marks.
+> 3. They fill it in (student ID, a mark per CO, `A` in every CO for an absent student) and upload it. Students are matched by ID; each mark goes to the student's own section. Nothing is saved until the checked file is confirmed.
+>
+> The guidebook module described below stays in the code with its API and tests. Its pages and navigation are switched off by `FYDP_GUIDEBOOK_ENABLED` in `frontend/lib/features.ts`.
+
 The FYDP module runs the department's FYDP guidebook (v2.1, effective 21 September 2025) inside Obelytics: project groups, the phase-by-phase progression with its board decisions, per-CO marks, deliverables, supervision follow-ups and the Pre-Defense readiness check. Decided marks feed the normal OBE attainment pipeline.
 
 Code: `backend/app/modules/fydp/`, migration `0065_fydp`, pages under `frontend/app/(dashboard)/fydp/` and `frontend/app/(student)/my-fydp/`. The guidebook PDF itself is an official university document and stays in `private/`.

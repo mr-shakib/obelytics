@@ -187,3 +187,11 @@ class ModuleLeaderScopeError(HTTPException):
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You can only manage sections and section teachers for courses you lead",
         )
+
+
+class FydpCoMarksNotFydpCourseError(HTTPException):
+    def __init__(self):
+        super().__init__(
+            status_code=422,
+            detail="CO-wise full marks can only be set on an FYDP course",
+        )

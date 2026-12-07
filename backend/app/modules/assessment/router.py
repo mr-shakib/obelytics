@@ -28,6 +28,7 @@ from app.modules.assessment.schemas import (
     EnrollmentCreate,
     EnrollmentResponse,
     EnrollmentWithStudentResponse,
+    FydpCourse,
     FydpImportPreview,
     FydpImportResult,
     FydpImportTerm,
@@ -925,14 +926,27 @@ async def download_end_report_pdf(
 
 # ── FYDP marks upload ─────────────────────────────────────────────────────────
 # One spreadsheet of final marks per CO for an FYDP course, kept on another platform.
-# Coordinators upload for every section of the course; section teachers for their own.
+# Coordinators and the FYDP Committee upload for every section of the course; section
+# teachers for their own.
 
-_fydp_marks = require_any_permission("marks.enter", "marks.update")
+_FYDP_UPLOAD = "fydp.marks.upload"
+_fydp_marks = require_any_permission("marks.enter", "marks.update", _FYDP_UPLOAD)
+
+
+def _fydp_scoped_user_id(manifest: PermissionManifestResponse, current_user: User) -> UUID | None:
+    """None for whole-course uploaders (FYDP Committee, coordinators); else the section teacher."""
+    if _FYDP_UPLOAD in manifest.permissions:
+        return None
+    return _marksheet_scoped_user_id(manifest, current_user)
 
 
 def _fydp_configure_scope(manifest: PermissionManifestResponse) -> ConfigureScope:
     """Who may set up the FYDP columns from the file's headers (as in FYDP Marks Configuration)."""
-    if manifest.is_super_admin or "curriculum.create" in manifest.permissions:
+    if (
+        manifest.is_super_admin
+        or "curriculum.create" in manifest.permissions
+        or _FYDP_UPLOAD in manifest.permissions
+    ):
         return "all"
     if "assessment.configure" in manifest.permissions:
         return "module_leader"
@@ -946,6 +960,19 @@ async def _read_upload(file: UploadFile) -> bytes:
     return data
 
 
+@router.get("/fydp-marks/courses", response_model=list[FydpCourse])
+async def fydp_marks_courses(
+    manifest: Annotated[PermissionManifestResponse, Depends(_fydp_marks)],
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """The FYDP courses the uploader can upload marks for, with each CO's full marks."""
+    svc = FydpMarksImportService(db)
+    return await svc.courses(
+        current_user.organization_id, _fydp_scoped_user_id(manifest, current_user)
+    )
+
+
 @router.get("/fydp-marks/terms", response_model=list[FydpImportTerm])
 async def fydp_marks_terms(
     course_id: UUID,
@@ -955,7 +982,7 @@ async def fydp_marks_terms(
 ):
     svc = FydpMarksImportService(db)
     return await svc.terms(
-        course_id, current_user.organization_id, _marksheet_scoped_user_id(manifest, current_user)
+        course_id, current_user.organization_id, _fydp_scoped_user_id(manifest, current_user)
     )
 
 
@@ -973,7 +1000,7 @@ async def fydp_marks_template(
     filename, data = await svc.template(
         current_user.organization_id,
         current_user.id,
-        _marksheet_scoped_user_id(manifest, current_user),
+        _fydp_scoped_user_id(manifest, current_user),
         course_id=course_id,
         term_id=academic_term_id,
         section_offering_id=section_offering_id,
@@ -1002,7 +1029,7 @@ async def fydp_marks_preview(
         file.filename or "",
         current_user.organization_id,
         current_user.id,
-        _marksheet_scoped_user_id(manifest, current_user),
+        _fydp_scoped_user_id(manifest, current_user),
         _fydp_configure_scope(manifest),
         course_id=course_id,
         term_id=academic_term_id,
@@ -1027,7 +1054,7 @@ async def fydp_marks_import(
         file.filename or "",
         current_user.organization_id,
         current_user.id,
-        _marksheet_scoped_user_id(manifest, current_user),
+        _fydp_scoped_user_id(manifest, current_user),
         _fydp_configure_scope(manifest),
         course_id=course_id,
         term_id=academic_term_id,

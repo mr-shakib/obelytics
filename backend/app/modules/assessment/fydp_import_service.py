@@ -19,7 +19,7 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.assessment.exceptions import (
@@ -44,6 +44,8 @@ from app.modules.assessment.models import (
     StudentEnrollment,
 )
 from app.modules.assessment.schemas import (
+    FydpCourse,
+    FydpCourseCoMark,
     FydpImportColumn,
     FydpImportPreview,
     FydpImportResult,
@@ -104,6 +106,8 @@ class _Scope:
     course: Course
     term: AcademicTerm
     sections: list[_Section]
+    # Each CO's full marks as set on the course (FYDP course setup), in CO order.
+    course_marks: dict[str, Decimal] = field(default_factory=dict)
 
 
 @dataclass
@@ -122,8 +126,10 @@ class _Plan:
     scope: _Scope
     preview: FydpImportPreview
     writes: list[_Write] = field(default_factory=list)
-    # Sections that get FYDP columns from this upload's headers.
+    # Sections that get their FYDP columns with this upload, and the columns' full marks
+    # (from the course's CO marks, or else from the file's headers).
     set_up: list[_Section] = field(default_factory=list)
+    set_up_marks: dict[str, Decimal] = field(default_factory=dict)
 
 
 def _code(outcome: CourseOutcome) -> str:
@@ -133,6 +139,20 @@ def _code(outcome: CourseOutcome) -> str:
 def _co_number(code: str) -> tuple[int, str]:
     digits = "".join(ch for ch in code if ch.isdigit())
     return (int(digits) if digits else 10**6, code)
+
+
+def course_co_marks(course: Course) -> dict[str, Decimal]:
+    """The full marks of each CO set on an FYDP course, by CO code, in CO order."""
+    marks: dict[str, Decimal] = {}
+    for item in course.fydp_co_marks or []:
+        code = co_code(str(item.get("code", ""))) or str(item.get("code", "")).strip().upper()
+        try:
+            value = Decimal(str(item.get("max_marks")))
+        except (ArithmeticError, ValueError):
+            continue
+        if code and value > 0:
+            marks[code] = value
+    return dict(sorted(marks.items(), key=lambda kv: _co_number(kv[0])))
 
 
 def _marks_text(value: Decimal) -> str:
@@ -364,7 +384,54 @@ class FydpMarksImportService:
                     section.blocked = f"This upload is for section {target_name} only"
 
         sections.sort(key=lambda s: s.name)
-        return _Scope(course=course, term=term, sections=sections)
+        return _Scope(
+            course=course, term=term, sections=sections, course_marks=course_co_marks(course)
+        )
+
+    # ── courses ──────────────────────────────────────────────────────────────
+
+    async def courses(self, org_id: UUID, acting_user_id: UUID | None) -> list[FydpCourse]:
+        """
+        Active FYDP courses with each CO's full marks. A section teacher sees only the
+        courses they teach a section of; everyone else sees every FYDP course.
+        """
+        terms_query = (
+            select(SectionOffering.course_id, func.count(func.distinct(SectionOffering.academic_term_id)))
+            .where(SectionOffering.organization_id == org_id)
+            .group_by(SectionOffering.course_id)
+        )
+        if acting_user_id is not None:
+            terms_query = terms_query.join(
+                FacultyAssignment, FacultyAssignment.section_offering_id == SectionOffering.id
+            ).where(
+                FacultyAssignment.user_id == acting_user_id,
+                FacultyAssignment.role_in_course == "SECTION_TEACHER",
+                FacultyAssignment.removed_at.is_(None),
+            )
+        terms = dict((await self._session.execute(terms_query)).all())
+        courses = (await self._session.scalars(
+            select(Course)
+            .where(
+                Course.organization_id == org_id,
+                Course.course_type == FYDP_COURSE_TYPE,
+                Course.status == "ACTIVE",
+            )
+            .order_by(Course.code, Course.title)
+        )).all()
+        return [
+            FydpCourse(
+                id=course.id,
+                code=course.code,
+                title=course.title,
+                co_marks=[
+                    FydpCourseCoMark(code=code, max_marks=value)
+                    for code, value in course_co_marks(course).items()
+                ],
+                terms=terms.get(course.id, 0),
+            )
+            for course in courses
+            if acting_user_id is None or terms.get(course.id)
+        ]
 
     # ── semesters ────────────────────────────────────────────────────────────
 
@@ -417,15 +484,22 @@ class FydpMarksImportService:
             and (section_offering_id is None or s.offering.id == section_offering_id)
         ]
 
+        # Sections already set up show their columns; the others get the course's CO marks.
         full_marks: dict[str, set[Decimal]] = defaultdict(set)
         for section in sections:
-            for code, question in section.questions.items():
-                full_marks[code].add(Decimal(str(question.max_marks)))
+            if section.questions:
+                for code, question in section.questions.items():
+                    full_marks[code].add(Decimal(str(question.max_marks)))
+            else:
+                for code, value in scope.course_marks.items():
+                    full_marks[code].add(value)
         if full_marks:
             columns = [
                 (code, next(iter(values)) if len(values) == 1 else None)
                 for code, values in sorted(full_marks.items(), key=lambda kv: _co_number(kv[0]))
             ]
+        elif scope.course_marks:
+            columns = list(scope.course_marks.items())
         else:
             codes = {code for section in sections for code in section.outcomes}
             columns = [(code, None) for code in sorted(codes, key=_co_number)]
@@ -491,8 +565,33 @@ class FydpMarksImportService:
         # Is there something set up to save into, or will this upload set it up?
         open_sections = [s for s in scope.sections if s.blocked is None]
         set_up = [s for s in open_sections if s.questions]
-        sets_up_columns = False
-        if open_sections and not set_up and parsed.sheets_read and usable_codes:
+        course_marks = scope.course_marks
+        new_sections: list[_Section] = []
+        set_up_marks: dict[str, Decimal] = {}
+        if course_marks:
+            # The course says how many marks each CO carries (set when it was created), so
+            # sections without FYDP columns get them from there, whoever uploads.
+            not_set = [code for code in usable_codes if code not in course_marks]
+            if not_set:
+                one = len(not_set) == 1
+                errors.append(
+                    f"{', '.join(not_set)} {'has' if one else 'have'} no full marks in "
+                    f"{course_label}'s CO marks ({', '.join(course_marks)}). Add "
+                    f"{'it' if one else 'them'} to the course's FYDP CO marks, or remove the "
+                    f"column{'' if one else 's'}."
+                )
+                usable_codes = [code for code in usable_codes if code in course_marks]
+            new_sections = [s for s in open_sections if not s.questions]
+            if new_sections:
+                set_up_marks = dict(course_marks)
+                for section in new_sections:
+                    absent = [code for code in course_marks if code not in section.outcomes]
+                    if absent:
+                        errors.append(
+                            f"Section {section.name}'s curriculum has no {', '.join(absent)} for "
+                            f"{course_label}. Add the course outcomes first (Course Outcomes)."
+                        )
+        elif open_sections and not set_up and parsed.sheets_read and usable_codes:
             # A CO column with no full marks and no marks at all (e.g. an unused column of
             # the template) is left out rather than set up.
             usable_codes = [
@@ -517,7 +616,8 @@ class FydpMarksImportService:
             elif zero_full:
                 errors.append(f"Full marks must be more than 0 ({', '.join(zero_full)}).")
             else:
-                sets_up_columns = True
+                new_sections = list(open_sections)
+                set_up_marks = {code: parsed.columns[code].full_marks for code in usable_codes}
                 for section in open_sections:
                     absent = [code for code in usable_codes if code not in section.outcomes]
                     if absent:
@@ -532,30 +632,31 @@ class FydpMarksImportService:
                         "FYDP marks are not set up for this section yet (FYDP Marks Configuration)"
                     )
             open_sections = [s for s in open_sections if s.blocked is None]
+        sets_up_columns = bool(new_sections)
+        new_ids = {s.offering.id for s in new_sections}
 
-        # Columns: what the file says against what is set up.
+        # Columns: what the file says against what is set up (or will be).
         columns: list[FydpImportColumn] = []
-        set_up_codes = {code for s in open_sections for code in s.questions}
+        set_up_codes = {code for s in open_sections for code in s.questions} | set(set_up_marks)
         for code in usable_codes:
             column = parsed.columns[code]
             configured = {Decimal(str(s.questions[code].max_marks)) for s in open_sections if code in s.questions}
-            if sets_up_columns:
-                full = column.full_marks
-            else:
-                full = next(iter(configured)) if len(configured) == 1 else None
-                if set_up_codes and not configured:
-                    errors.append(
-                        f"{code} is not part of the FYDP marks set up for {course_label} "
-                        f"({', '.join(sorted(set_up_codes, key=_co_number)) or 'none'}). Add it in "
-                        "FYDP Marks Configuration, or remove the column."
-                    )
-                mismatched = sorted(m for m in configured if column.full_marks is not None and m != column.full_marks)
-                if mismatched:
-                    errors.append(
-                        f'The column "{column.header}" gives {_marks_text(column.full_marks)} full marks, '
-                        f"but {code} carries {', '.join(_marks_text(m) for m in mismatched)} marks "
-                        f"in {course_label}. Fix the header or the FYDP Marks Configuration."
-                    )
+            if code in set_up_marks:
+                configured.add(set_up_marks[code])
+            full = next(iter(configured)) if len(configured) == 1 else None
+            if set_up_codes and not configured:
+                errors.append(
+                    f"{code} is not part of the FYDP marks set up for {course_label} "
+                    f"({', '.join(sorted(set_up_codes, key=_co_number)) or 'none'}). Add it in "
+                    "FYDP Marks Configuration, or remove the column."
+                )
+            mismatched = sorted(m for m in configured if column.full_marks is not None and m != column.full_marks)
+            if mismatched:
+                errors.append(
+                    f'The column "{column.header}" gives {_marks_text(column.full_marks)} full marks, '
+                    f"but {code} carries {', '.join(_marks_text(m) for m in mismatched)} marks "
+                    f"in {course_label}. Fix the header or the FYDP Marks Configuration."
+                )
             columns.append(FydpImportColumn(
                 code=code, header=column.header, file_full_marks=column.full_marks, full_marks=full
             ))
@@ -621,8 +722,8 @@ class FydpMarksImportService:
 
             # Absent is for the whole FYDP, as in the marksheet (one Absent box per student):
             # "A" in every CO column, or marks; never both in one row.
-            if sets_up_columns:
-                columns_here = {code: (parsed.columns[code].full_marks, None) for code in usable_codes}
+            if section.offering.id in new_ids:
+                columns_here = {code: (full, None) for code, full in set_up_marks.items()}
             else:
                 columns_here = {
                     code: (Decimal(str(q.max_marks)), section.marks.get((q.id, enrollment.id)))
@@ -737,7 +838,7 @@ class FydpMarksImportService:
         )
         return _Plan(
             scope=scope, preview=preview, writes=writes,
-            set_up=open_sections if sets_up_columns else [],
+            set_up=new_sections, set_up_marks=set_up_marks,
         )
 
     async def preview(self, data: bytes, filename: str, org_id: UUID, user_id: UUID,
@@ -769,20 +870,19 @@ class FydpMarksImportService:
         sections = {s.offering.id: s for s in plan.set_up}
         sections.update({w.section.offering.id: w.section for w in plan.writes})
         if plan.set_up:
-            order = {column.code: i for i, column in enumerate(preview.columns)}
             for section in plan.set_up:
-                for column in preview.columns:
+                for order, (code, full) in enumerate(plan.set_up_marks.items()):
                     question = MarksheetQuestion(
                         organization_id=org_id,
                         section_offering_id=section.offering.id,
                         exam_type=EXAM_TYPE,
-                        label=column.code,
-                        max_marks=column.full_marks,
-                        course_outcome_id=section.outcomes[column.code].id,
-                        order_index=order[column.code],
+                        label=code,
+                        max_marks=full,
+                        course_outcome_id=section.outcomes[code].id,
+                        order_index=order,
                     )
                     self._session.add(question)
-                    section.questions[column.code] = question
+                    section.questions[code] = question
             await self._session.flush()
 
         counts: dict[UUID, int] = defaultdict(int)

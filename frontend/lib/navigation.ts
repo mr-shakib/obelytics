@@ -33,8 +33,10 @@ import {
   Cpu,
   FolderKanban,
   TrendingUp,
+  FileUp,
 } from "lucide-react"
 import type { LucideIcon } from "lucide-react"
+import { FYDP_GUIDEBOOK_ENABLED } from "@/lib/features"
 
 export interface NavItem {
   label: string
@@ -74,7 +76,12 @@ export const NAV_ITEMS: NavItem[] = [
   // Assessment
   { label: "My Sections", href: "/my-sections", icon: FileSpreadsheet, permission: "marks.enter", group: "Assessment" },
   { label: "Assessment Integrity", href: "/integrity", icon: ScanSearch, permission: "integrity.read", group: "Assessment" },
-  { label: "FYDP", href: "/fydp", icon: FolderKanban, permission: ["fydp.read", "fydp.manage", "fydp.evaluate"], group: "Assessment" },
+  // The FYDP guidebook module is hidden while the FYDP runs on another platform (lib/features.ts).
+  ...(FYDP_GUIDEBOOK_ENABLED
+    ? [{ label: "FYDP", href: "/fydp", icon: FolderKanban, permission: ["fydp.read", "fydp.manage", "fydp.evaluate"], group: "Assessment" }]
+    : []),
+  // The FYDP Committee (and coordinators) upload the final FYDP marks per CO.
+  { label: "FYDP Marks", href: "/fydp-marks", icon: FileUp, permission: "fydp.marks.upload", group: "Assessment" },
   { label: "Result Submissions", href: "/result-submissions", icon: FileCheck2, permission: ["result.approve.ml", "result.approve.pc", "result.publish"], group: "Assessment" },
   // Coordinators: outcomes that missed their target, found when results are published.
   { label: "Continuous Improvement", href: "/cqi", icon: TrendingUp, permission: "cqi.gap.waive", group: "Assessment" },
@@ -129,16 +136,28 @@ export function canViewNavItem(item: NavItem, permissions: string[]) {
 // curriculum/assessment management nav that PCs and Module Leaders see.
 const SECTION_TEACHER_NAV_HREFS = ["/my-sections", "/fydp", "/integrity", "/students", "/notifications"]
 
-// Accounts that only work on the Final Year Design Project — an external examiner,
-// or a committee member with no teaching role — get the FYDP workspace alone.
-const FYDP_FOCUS_NAV_HREFS = ["/fydp", "/notifications"]
+// Accounts that only work on the Final Year Design Project — an FYDP Committee member
+// with no teaching role, or an external examiner — get the FYDP workspace alone.
+const FYDP_FOCUS_NAV_HREFS = ["/fydp", "/fydp-marks", "/notifications"]
 
 export function isFydpFocusView(permissions: string[]) {
   return (
-    (permissions.includes("fydp.evaluate") || permissions.includes("fydp.manage")) &&
+    (permissions.includes("fydp.evaluate") ||
+      permissions.includes("fydp.manage") ||
+      permissions.includes("fydp.marks.upload")) &&
     !permissions.includes("marks.enter") &&
     !permissions.includes("curriculum.create")
   )
+}
+
+/** Where a staff account lands after signing in, and where the logo leads. */
+export function getHomeHref(permissions: string[]) {
+  if (isSectionTeacherView(permissions)) return "/my-sections"
+  if (isFydpFocusView(permissions)) {
+    if (permissions.includes("fydp.marks.upload")) return "/fydp-marks"
+    if (FYDP_GUIDEBOOK_ENABLED) return "/fydp"
+  }
+  return "/overview"
 }
 
 export function isSectionTeacherView(permissions: string[]) {

@@ -20,7 +20,7 @@ import {
   NAV_GROUPS,
   NAV_GROUP_META,
   isNavItemActive,
-  isSectionTeacherView,
+  getHomeHref,
   getActiveNavGroup,
   getVisibleNavItems,
   type NavGroup,
@@ -211,7 +211,7 @@ export function Sidebar() {
 
   const visibleItems = getVisibleNavItems(permissions)
   const visibleHrefs = visibleItems.map((item) => item.href).join("|")
-  const homeHref = isSectionTeacherView(permissions) ? "/my-sections" : "/overview"
+  const homeHref = getHomeHref(permissions)
   const activeGroup = getActiveNavGroup(pathname, visibleItems)
 
   // Single-open accordion; the group containing the current page opens

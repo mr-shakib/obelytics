@@ -5,6 +5,16 @@ export type FydpUploadScope =
   | { courseId: string; termId: string }
   | { sectionOfferingId: string }
 
+/** An FYDP course to upload marks for, with each CO's full marks (set on the course). */
+export type FydpCourse = {
+  id: string
+  code: string
+  title: string
+  co_marks: { code: string; max_marks: string }[]
+  /** Semesters with sections the uploader can mark. */
+  terms: number
+}
+
 export type FydpImportTerm = { id: string; name: string; status: string; sections: number }
 
 export type FydpImportColumn = {
@@ -83,6 +93,8 @@ async function send<T>(step: "preview" | "import", scope: FydpUploadScope, file:
 }
 
 export const fydpMarksApi = {
+  courses: async (): Promise<FydpCourse[]> => (await apiFetch(`${API}/courses`)).json(),
+
   terms: async (courseId: string): Promise<FydpImportTerm[]> =>
     (await apiFetch(`${API}/terms?course_id=${courseId}`)).json(),
 

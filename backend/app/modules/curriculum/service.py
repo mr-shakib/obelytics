@@ -24,6 +24,7 @@ from app.modules.curriculum.exceptions import (
     DuplicateCourseError,
     FacultyAssignmentConflictError,
     FacultyAssignmentNotFoundError,
+    FydpCoMarksNotFydpCourseError,
     ModuleLeaderAssignmentNotFoundError,
     ModuleLeaderScopeError,
     PrerequisiteNotFoundError,
@@ -92,6 +93,7 @@ from app.modules.curriculum.schemas import (
     CurriculumCreate,
     CurriculumTermDefinitionCreate,
     CurriculumUpdate,
+    FydpCoMark,
     FacultyAssignmentCreate,
     LessonPlanItemResponse,
     LessonPlanItemsUpdate,
@@ -327,17 +329,31 @@ class CurriculumTermService:
         return await self._repo.list_by_curriculum(curriculum_id)
 
 
+def _fydp_co_marks_json(course_type: str, value: list[FydpCoMark] | None) -> list[dict] | None:
+    """What `courses.fydp_co_marks` stores: None, or each CO's full marks (FYDP courses only)."""
+    if not value:
+        return None
+    if course_type != "THESIS_DEFENSE":
+        raise FydpCoMarksNotFydpCourseError()
+    return [
+        {"code": item.code, "max_marks": format(item.max_marks.normalize(), "f")}
+        for item in value
+    ]
+
+
 class CourseService:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
         self._repo = CourseRepository(session)
 
     async def create(self, body: CourseCreate, org_id: UUID) -> Course:
+        co_marks = _fydp_co_marks_json(body.course_type, body.fydp_co_marks)
         if await self._repo.find_identical(
             body.code, body.title, body.credits, body.course_type, org_id
         ):
             raise DuplicateCourseError()
         course = Course(
+            fydp_co_marks=co_marks,
             organization_id=org_id,
             course_category_id=body.course_category_id,
             course_type=body.course_type,
@@ -359,12 +375,19 @@ class CourseService:
         course = await self._repo.get_by_id(course_id, org_id)
         if course is None:
             raise CourseNotFoundError()
-        data = body.model_dump(exclude_none=True)
+        data = body.model_dump(exclude_none=True, exclude={"fydp_co_marks"})
 
         new_code = data.get("code")
         if new_code is not None and new_code != course.code:
             if await self._repo.find_code_clash_in_curricula(course.id, new_code):
                 raise CurriculumCourseCodeConflictError(new_code)
+
+        course_type = data.get("course_type", course.course_type)
+        if body.fydp_co_marks is not None:
+            # An empty list clears them (the repository skips None values).
+            course.fydp_co_marks = _fydp_co_marks_json(course_type, body.fydp_co_marks)
+        elif course_type != "THESIS_DEFENSE":
+            course.fydp_co_marks = None
 
         result = await self._repo.update(course, data)
         await self._session.commit()

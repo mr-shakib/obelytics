@@ -96,6 +96,7 @@ ALL_PERMISSIONS: list[dict] = [
     {"code": "fydp.read",                     "module": "fydp",         "description": "View all FYDP groups, boards and progress in your programs"},
     {"code": "fydp.manage",                   "module": "fydp",         "description": "Run the FYDP: groups, supervisors, boards, phase decisions, result compilation"},
     {"code": "fydp.evaluate",                 "module": "fydp",         "description": "Supervise or examine the FYDP groups you are assigned to"},
+    {"code": "fydp.marks.upload",             "module": "fydp",         "description": "Upload the FYDP marks file (marks per CO) for every section of an FYDP course"},
     # ── Student self-service ──────────────────────────────────────────────────
     {"code": "student.profile.read.own",      "module": "iam",          "description": "View own student profile"},
     {"code": "student.curriculum.read.own",   "module": "curriculum",   "description": "View own enrolled curriculum"},
@@ -191,11 +192,11 @@ ROLES: list[dict] = [
     },
     {
         "name": _FC,
-        "description": "Runs the Final Year Design Project: groups, boards, decisions, results",
+        "description": "Uploads the final FYDP marks (per CO) for FYDP courses",
         "permissions": [
             "program.read", "curriculum.read", "po.read", "co.read", "mapping.co_po.read",
             "assessment.read", "attainment.read",
-            "fydp.read", "fydp.manage", "fydp.evaluate",
+            "fydp.read", "fydp.manage", "fydp.evaluate", "fydp.marks.upload",
             "notification.read.own",
         ],
     },

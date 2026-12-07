@@ -17,8 +17,12 @@ export type Course = {
   lab_hours: number
   description: string | null
   syllabus_content: string | null
+  /** FYDP courses: each CO's full marks. */
+  fydp_co_marks?: FydpCoMark[] | null
   status: string
 }
+
+export type FydpCoMark = { code: string; max_marks: string | number }
 
 export type CourseCategory = { id: string; name: string }
 
@@ -84,5 +88,5 @@ export type CourseListItem = { id: string; code: string; title: string }
 export const COURSE_TYPE_LABELS: Record<string, string> = {
   THEORY: "Theory",
   LAB: "Lab",
-  THESIS_DEFENSE: "Final Year Thesis Defense",
+  THESIS_DEFENSE: "FYDP (Final Year Design Project)",
 }
