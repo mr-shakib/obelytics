@@ -32,6 +32,7 @@ import {
   Presentation,
   Cpu,
   FolderKanban,
+  TrendingUp,
 } from "lucide-react"
 import type { LucideIcon } from "lucide-react"
 
@@ -75,6 +76,8 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Assessment Integrity", href: "/integrity", icon: ScanSearch, permission: "integrity.read", group: "Assessment" },
   { label: "FYDP", href: "/fydp", icon: FolderKanban, permission: ["fydp.read", "fydp.manage", "fydp.evaluate"], group: "Assessment" },
   { label: "Result Submissions", href: "/result-submissions", icon: FileCheck2, permission: ["result.approve.ml", "result.approve.pc", "result.publish"], group: "Assessment" },
+  // Coordinators: outcomes that missed their target, found when results are published.
+  { label: "Continuous Improvement", href: "/cqi", icon: TrendingUp, permission: "cqi.gap.waive", group: "Assessment" },
   { label: "Students", href: "/students", icon: IdCard, permission: "assessment.configure", group: "Assessment" },
   // Hidden for now: the real workflow never uses these admin pages directly —
   // assessments are managed through course setup, and attainment computes

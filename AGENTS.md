@@ -137,6 +137,10 @@ The integrity auditor (`backend/app/modules/integrity/`) reads papers and runs a
 
 FYDP (`THESIS_DEFENSE`) courses are marked once per CO, like a lab final: FINAL marksheet columns, one per CO. The FYDP itself runs on another platform, so the final marks usually arrive as a spreadsheet: `/fydp-marks/*` (`backend/app/modules/assessment/fydp_import.py` reads the file, `fydp_import_service.py` checks and saves it). Coordinators upload for every section of a course and semester; section teachers for their own section. Nothing is saved until the same file passes the check again on import, and the marksheet rules apply (section teacher scope, locked results, active semester). Absent means absent for the whole FYDP, as in the marksheet.
 
+## CQI (continuous improvement)
+
+`backend/app/modules/cqi/` keeps attainment gaps: a CO gap per section offering, a PO gap per program and term. The attainment engine finds them whenever a section's result is published; it reads the section's locked assessments if it has any, otherwise the marksheet (the same figures as the marksheet's attainment view). Coordinators (`cqi.gap.waive`) see their programs' gaps on `/cqi` and can waive or reopen one with a reason (audit-logged); teachers and module leaders see only the CO gaps of sections they teach or lead. A CO gap is ADDRESSED while an improvement plan for its section has an accepted action for that CO. After a change to how attainment is computed, run `python -m scripts.recompute_attainment` (idempotent; waivers are kept).
+
 ## Never commit (this repo is public)
 
 - Credentials: `*_credentials.md`, real `.env` files (only `*.example` files are committed), database backups

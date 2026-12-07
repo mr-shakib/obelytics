@@ -118,6 +118,10 @@ class CQIGapDetector:
                 gap.resolved_at = None
 
         await self._session.flush()
+        # A plan made before publishing may already hold accepted interventions.
+        from app.modules.cqi.service import sync_addressed_gaps
+
+        await sync_addressed_gaps(self._session, section_offering_id)
 
     # ── PO gaps (rolled up to program + academic term) ────────────────────────
 

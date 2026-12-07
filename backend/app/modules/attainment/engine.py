@@ -74,6 +74,8 @@ class AttainmentEngine:
         )
         assessments = list(assessments_result.scalars().all())
         if not assessments:
+            # Marks entered in the app live in the marksheet, not in locked assessments.
+            await self._compute_from_marksheet(section_offering_id, org_id)
             return
 
         assessment_ids = [a.id for a in assessments]
@@ -271,6 +273,48 @@ class AttainmentEngine:
                 is_attained=po_is_attained,
             )
             await self._po_repo.upsert(po_result)
+
+    async def _compute_from_marksheet(self, section_offering_id: UUID, org_id: UUID) -> None:
+        """
+        Store the marksheet's own CO and PO attainment for a section that has no locked
+        assessments, so published marksheet results reach CQI and program reports. The
+        figures are the ones the marksheet's attainment view and end report show: same
+        threshold, same "share of students" rule.
+        """
+        from app.modules.assessment.service import MarksheetService
+
+        attainment = await MarksheetService(self._session).get_attainment(
+            section_offering_id, org_id
+        )
+        if not attainment.cos or not attainment.students:
+            return
+        for co in attainment.cos:
+            await self._co_repo.upsert(
+                COAttainmentResult(
+                    id=uuid.uuid4(),
+                    organization_id=org_id,
+                    section_offering_id=section_offering_id,
+                    course_outcome_id=co.course_outcome_id,
+                    average_attainment_pct=co.average_attainment_pct,
+                    students_above_threshold=co.students_above_threshold,
+                    total_students=co.total_students,
+                    is_attained=co.is_attained,
+                )
+            )
+        for po in attainment.pos:
+            await self._po_repo.upsert(
+                POAttainmentResult(
+                    id=uuid.uuid4(),
+                    organization_id=org_id,
+                    section_offering_id=section_offering_id,
+                    program_outcome_id=po.program_outcome_id,
+                    attainment_pct=po.attainment_pct,
+                    contributing_co_count=po.contributing_co_count,
+                    students_above_threshold=po.students_above_threshold,
+                    total_students=po.total_students,
+                    is_attained=po.is_attained,
+                )
+            )
 
     async def _load_thresholds(self, curriculum_id: UUID) -> Decimal:
         """Attainment threshold for a curriculum, set by the Program Coordinator.

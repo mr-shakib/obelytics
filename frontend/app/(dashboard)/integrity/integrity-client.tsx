@@ -32,10 +32,10 @@ function sectionLabel(section: AuditableSection) {
   return `${section.course_code} ${section.course_title} · ${section.section_name} · ${section.term_name}`
 }
 
-export function IntegrityClient() {
+export function IntegrityClient({ initialSectionId = null }: { initialSectionId?: string | null }) {
   const { t } = useI18n()
   const canManage = usePermission("integrity.manage")
-  const [chosenSectionId, setChosenSectionId] = useState<string | null>(null)
+  const [chosenSectionId, setChosenSectionId] = useState<string | null>(initialSectionId)
   const [examType, setExamType] = useState<ExamType>("FINAL")
 
   const { data: sections = [], isLoading: sectionsLoading } = useQuery({
@@ -67,7 +67,10 @@ export function IntegrityClient() {
         >
           <SelectTrigger className="w-full sm:w-[36rem]" disabled={sections.length === 0}>
             <SelectValue placeholder={sectionsLoading ? t.integrity.loadingSections : t.integrity.chooseSection}>
-              {sectionId ? sectionLabel(sections.find((s) => s.id === sectionId) ?? sections[0]) : undefined}
+              {(() => {
+                const chosen = sections.find((s) => s.id === sectionId)
+                return chosen ? sectionLabel(chosen) : undefined
+              })()}
             </SelectValue>
           </SelectTrigger>
           <SelectContent>

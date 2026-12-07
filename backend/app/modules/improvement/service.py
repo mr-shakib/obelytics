@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.modules.ai.gateway import AIGateway, BackendFactory
 from app.modules.ai.providers import AIError
 from app.modules.audit.writer import write_audit_log
+from app.modules.cqi.service import sync_addressed_gaps
 from app.modules.iam.models import User
 from app.modules.iam.schemas import PermissionManifestResponse
 from app.modules.improvement.agent import IMPROVE_PROMPT_VERSION, run_agent
@@ -132,6 +133,9 @@ class ImprovementService:
             "by": str(self.user.id), "at": datetime.now(timezone.utc).isoformat(),
         }
         plan.decisions = decisions
+        await self.db.flush()
+        # An accepted intervention marks the CO's attainment gap as being addressed.
+        await sync_addressed_gaps(self.db, plan.section_offering_id)
         write_audit_log(
             self.db, entity_type="improvement_plan", entity_id=plan.id,
             action="AI_IMPROVEMENT_DECIDED", org_id=self.user.organization_id, actor_user_id=self.user.id,
