@@ -17,6 +17,10 @@ docs/ai-congress/strategy/
 private/
 *Theory Outline*.pdf
 *Course Outline*.pdf
+# Semester OBE file dumps (student marks, answer scripts, attendance)
+/Fall [0-9][0-9]/
+/Spring [0-9][0-9]/
+/Summer [0-9][0-9]/
 
 # Competition organizer documents (local reference only)
 AIBC_*
