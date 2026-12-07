@@ -89,6 +89,7 @@ class Settings(BaseSettings):
     CLOUDINARY_FOLDER_REPORTS: str = "reports"
     CLOUDINARY_FOLDER_LOGOS: str = "logos"
     CLOUDINARY_FOLDER_ACCREDITATION: str = "accreditation"
+    CLOUDINARY_FOLDER_IQAC: str = "iqac"
 
     # CORS — comma-separated origins
     # e.g. ALLOWED_ORIGINS=https://obelytics.bitstreamhq.com,http://localhost:3000

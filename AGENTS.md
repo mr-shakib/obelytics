@@ -58,7 +58,7 @@ Full setup guide: `SETUP.md`
 ```
 backend/app/
 ├── core/           # config, database, security, redis, storage, middleware
-├── modules/        # domain modules (iam, org, curriculum, obe, assessment, attainment, approval, audit, notification, reporting, accreditation, ref_data, cqi, copilot, integrity, ai, authoring, workforce, improvement, evidence, mcp, live_docs, fydp)
+├── modules/        # domain modules (iam, org, curriculum, obe, assessment, attainment, approval, audit, notification, reporting, accreditation, ref_data, cqi, copilot, integrity, ai, authoring, workforce, improvement, evidence, mcp, live_docs, fydp, iqac)
 ├── shared/         # shared infra (events/outbox)
 └── workers/        # arq background worker (reports, integrity reading/audits)
 ```
@@ -67,7 +67,7 @@ backend/app/
 - Config: `app/core/config.py` — pydantic-settings, reads `.env`
 - DB: async SQLAlchemy with asyncpg; sync URL uses psycopg2 (for Alembic)
 - API prefix: `/api/v1`
-- 18 Postgres schemas: `config`, `iam`, `org`, `curriculum`, `obe`, `assessment`, `attainment`, `approval`, `notification`, `events`, `audit`, `accreditation`, `reporting`, `copilot`, `cqi`, `integrity`, `ai`, `fydp`
+- 19 Postgres schemas: `config`, `iam`, `org`, `curriculum`, `obe`, `assessment`, `attainment`, `approval`, `notification`, `events`, `audit`, `accreditation`, `reporting`, `copilot`, `cqi`, `integrity`, `ai`, `fydp`, `iqac`
 
 ### Frontend structure
 
@@ -96,7 +96,7 @@ frontend/
 
 ## Testing
 
-- The full suite passes (530 tests, 2026-12-08); keep it green.
+- The full suite passes (546 tests, 2026-12-08); keep it green.
 - Tests use a **separate `obelytics_test` database** (auto-created from main DB name + `_test` suffix)
 - Docker must be running for tests
 - pytest-asyncio with `asyncio_mode = "auto"` and session-scoped event loop
@@ -106,7 +106,7 @@ frontend/
 
 ## Migrations
 
-- Sequential naming: `0001_description.py` through `0067_...`
+- Sequential naming: `0001_description.py` through `0068_...`
 - Auto-generate from model changes: `alembic revision --autogenerate -m "what changed"`
 - Always review generated file in `migrations/versions/` before applying
 - Run from `backend/` with venv activated
@@ -138,6 +138,10 @@ The integrity auditor (`backend/app/modules/integrity/`) reads papers and runs a
 ## FYDP marks
 
 FYDP (`THESIS_DEFENSE`, shown as "FYDP") courses are marked once per CO, like a lab final: FINAL marksheet columns, one per CO. Each CO's full marks are set on the course when it is created (`courses.fydp_co_marks`, CO1–CO12). The FYDP itself runs on another platform, so the final marks arrive as a spreadsheet: `/fydp-marks/*` (`backend/app/modules/assessment/fydp_import.py` reads the file, `fydp_import_service.py` checks and saves it). A section without FYDP columns gets them from the course's CO marks on its first upload (or, if the course has none, from headers like "CO1 (10)"). The FYDP Committee (`fydp.marks.upload`, page `/fydp-marks`) and coordinators upload for every section of a course and semester; section teachers for their own section. Nothing is saved until the same file passes the check again on import, and the marksheet rules apply (section teacher scope, locked results, active semester). Absent means absent for the whole FYDP, as in the marksheet.
+
+## IQAC (quality assurance)
+
+`backend/app/modules/iqac/` keeps quality frameworks and the evidence repository. A framework (standards and criteria) is data stored per organization; `bac.py` is the BAC template (10 standards, 66 criteria, taken from a 2025 BAC training deck: check against BAC's official manual), installed with `POST /iqac/frameworks/bac` and editable afterwards. Evidence documents are uploaded once (a file already in the repository is refused by its SHA-256), kept as numbered versions in Cloudinary (raw folder `iqac`), and linked to any number of criteria. A document is PENDING_REVIEW until an IQAC reviewer verifies or rejects it (with a reason); a new version sends it back to review, and nobody but a Super Admin may review a version they uploaded. A criterion is MET when it has `min_evidence` verified documents that haven't passed `valid_until`; coverage is computed on read. Roles: IQAC Director (everything), IQAC Officer (upload, verify), Department QA Focal Person (their department's documents), External Reviewer (read-only, verified documents only). Program Coordinators may upload but not verify. Downloads use signed, expiring links when `CLOUDINARY_API_KEY`/`_SECRET` are set; without them the plain delivery URL is used, and Cloudinary free accounts refuse to deliver PDFs that way unless "Allow delivery of PDF and ZIP files" is on. Pages: `/iqac/standards`, `/iqac/evidence`. Synthetic demo: `python -m scripts.seed_iqac_demo --org-id <demo org>`.
 
 ## CQI (continuous improvement)
 

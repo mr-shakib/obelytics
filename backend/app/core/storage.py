@@ -1,5 +1,6 @@
 import io
 import posixpath
+import time
 
 import cloudinary
 import cloudinary.uploader
@@ -17,7 +18,7 @@ cloudinary.config(
 
 # Folders whose objects are non-image files (PDFs, docs) delivered byte-for-byte,
 # as opposed to logos which Cloudinary manages as "image" resources.
-_RAW_FOLDERS = {"reports", "accreditation"}
+_RAW_FOLDERS = {"reports", "accreditation", "iqac"}
 
 
 def _resource_type(bucket: str) -> str:
@@ -57,6 +58,29 @@ async def presigned_get_url(bucket: str, key: str, expires_in: int = 3600) -> st
         secure=True,
     )
     return url
+
+
+async def signed_download_url(bucket: str, key: str, expires_in: int = 900) -> str:
+    """A short-lived download link through Cloudinary's authenticated API.
+
+    Unlike the delivery URL it works for files the account won't deliver publicly (free
+    Cloudinary accounts block PDF delivery by default), and it stops working after
+    ``expires_in`` seconds. Needs CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET; without
+    them this falls back to the delivery URL.
+    """
+    if not (settings.CLOUDINARY_API_KEY and settings.CLOUDINARY_API_SECRET):
+        return await presigned_get_url(bucket, key)
+    resource_type = _resource_type(bucket)
+    public_id = _public_id(bucket, key)
+    return cloudinary.utils.private_download_url(
+        public_id,
+        "" if resource_type == "raw" else posixpath.splitext(key)[1].lstrip("."),
+        resource_type=resource_type,
+        type="upload",
+        expires_at=int(time.time()) + expires_in,
+        api_key=settings.CLOUDINARY_API_KEY,
+        api_secret=settings.CLOUDINARY_API_SECRET,
+    )
 
 
 async def delete_object(bucket: str, key: str) -> None:

@@ -97,6 +97,11 @@ ALL_PERMISSIONS: list[dict] = [
     {"code": "fydp.manage",                   "module": "fydp",         "description": "Run the FYDP: groups, supervisors, boards, phase decisions, result compilation"},
     {"code": "fydp.evaluate",                 "module": "fydp",         "description": "Supervise or examine the FYDP groups you are assigned to"},
     {"code": "fydp.marks.upload",             "module": "fydp",         "description": "Upload the FYDP marks file (marks per CO) for every section of an FYDP course"},
+    # ── IQAC (quality assurance) ─────────────────────────────────────────────
+    {"code": "iqac.read",                     "module": "iqac",         "description": "View quality standards, criteria coverage and verified evidence"},
+    {"code": "iqac.evidence.upload",          "module": "iqac",         "description": "Upload evidence documents for your department and link them to criteria"},
+    {"code": "iqac.evidence.verify",          "module": "iqac",         "description": "Verify or reject evidence documents; manage every department's evidence"},
+    {"code": "iqac.framework.manage",         "module": "iqac",         "description": "Install and edit quality frameworks, standards and criteria"},
     # ── Student self-service ──────────────────────────────────────────────────
     {"code": "student.profile.read.own",      "module": "iam",          "description": "View own student profile"},
     {"code": "student.curriculum.read.own",   "module": "curriculum",   "description": "View own enrolled curriculum"},
@@ -117,6 +122,10 @@ _ST = "Section Teacher"
 _S  = "Student"
 _FC = "FYDP Committee"
 _EE = "External Examiner"
+_IQD = "IQAC Director"
+_IQO = "IQAC Officer"
+_QAF = "Department QA Focal Person"
+_EXR = "External Reviewer"
 
 ROLES: list[dict] = [
     {
@@ -127,7 +136,12 @@ ROLES: list[dict] = [
     {
         "name": _PC,
         "description": "Full application access for assigned programs",
-        "permissions": [p["code"] for p in ALL_PERMISSIONS],
+        # Reviewing evidence and editing the quality framework belong to the IQAC, which
+        # stands apart from the programs it reviews; coordinators read and upload.
+        "permissions": [
+            p["code"] for p in ALL_PERMISSIONS
+            if p["code"] not in ("iqac.evidence.verify", "iqac.framework.manage")
+        ],
     },
     {
         "name": _ML,
@@ -205,6 +219,38 @@ ROLES: list[dict] = [
         "description": "Examines the FYDP final defenses they are assigned to",
         "permissions": [
             "fydp.evaluate",
+            "notification.read.own",
+        ],
+    },
+    {
+        "name": _IQD,
+        "description": "Leads the IQAC: quality frameworks, evidence review, the institution's quality status",
+        "permissions": [
+            "iqac.read", "iqac.evidence.upload", "iqac.evidence.verify", "iqac.framework.manage",
+            "notification.read.own",
+        ],
+    },
+    {
+        "name": _IQO,
+        "description": "Runs the IQAC's daily work: collects and verifies evidence from every department",
+        "permissions": [
+            "iqac.read", "iqac.evidence.upload", "iqac.evidence.verify",
+            "notification.read.own",
+        ],
+    },
+    {
+        "name": _QAF,
+        "description": "Uploads and maintains their department's quality evidence",
+        "permissions": [
+            "iqac.read", "iqac.evidence.upload",
+            "notification.read.own",
+        ],
+    },
+    {
+        "name": _EXR,
+        "description": "Reads the standards and verified evidence (read-only, e.g. for an accreditation visit)",
+        "permissions": [
+            "iqac.read",
             "notification.read.own",
         ],
     },

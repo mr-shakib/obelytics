@@ -98,6 +98,14 @@ from app.modules.integrity.models import (  # noqa: F401
     QuestionPaper,
     QuestionRewrite,
 )
+from app.modules.iqac.models import (  # noqa: F401
+    EvidenceDocument,
+    EvidenceLink,
+    EvidenceVersion,
+    QualityCriterion,
+    QualityFramework,
+    QualityStandard,
+)
 from app.modules.live_docs.models import (  # noqa: F401
     DocsSection,
     DocsSectionVersion,
@@ -157,7 +165,7 @@ _SCHEMAS = [
     "events", "iam", "org", "config", "curriculum", "obe",
     "assessment", "attainment", "approval", "notification",
     "audit", "accreditation", "reporting", "copilot", "cqi", "integrity", "ai",
-    "fydp",
+    "fydp", "iqac",
 ]
 
 

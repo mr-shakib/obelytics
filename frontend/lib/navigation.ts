@@ -34,6 +34,8 @@ import {
   FolderKanban,
   TrendingUp,
   FileUp,
+  Award,
+  Archive,
 } from "lucide-react"
 import type { LucideIcon } from "lucide-react"
 import { FYDP_GUIDEBOOK_ENABLED } from "@/lib/features"
@@ -93,6 +95,10 @@ export const NAV_ITEMS: NavItem[] = [
   // { label: "Assessments", href: "/assessments", icon: ClipboardList, permission: "assessment.read", group: "Assessment" },
   // { label: "Attainment", href: "/attainment", icon: BarChart3, permission: "attainment.read", group: "Assessment" },
 
+  // Quality assurance (IQAC): standards with evidence coverage, and the evidence vault.
+  { label: "Quality Standards", href: "/iqac/standards", icon: Award, permission: "iqac.read", group: "Quality" },
+  { label: "Evidence Vault", href: "/iqac/evidence", icon: Archive, permission: "iqac.read", group: "Quality" },
+
   // Reports & Accreditation
   { label: "Accreditation Evidence", href: "/evidence", icon: FileText, permission: "accreditation.read", group: "Reports" },
   // Hidden for now; routes remain available for future use.
@@ -110,7 +116,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Docs Page", href: "/docs-admin", icon: Presentation, permission: "system.roles.create", group: "System" },
 ]
 
-export const NAV_GROUPS = ["Core", "Configuration", "Curriculum", "OBE", "Assessment", "Reports", "Copilot", "System"] as const
+export const NAV_GROUPS = ["Core", "Configuration", "Curriculum", "OBE", "Assessment", "Quality", "Reports", "Copilot", "System"] as const
 
 export type NavGroup = typeof NAV_GROUPS[number]
 
@@ -121,6 +127,7 @@ export const NAV_GROUP_META: Record<NavGroup, { icon: LucideIcon; label: string;
   Curriculum:    { icon: GraduationCap,     label: "Curriculum",    short: "Curric"  },
   OBE:           { icon: Target,            label: "OBE",           short: "OBE"     },
   Assessment:    { icon: ClipboardList,     label: "Assessment",    short: "Assess"  },
+  Quality:       { icon: Award,             label: "Quality (IQAC)", short: "IQAC"   },
   Reports:       { icon: FileText,          label: "Reports",       short: "Reports" },
   System:        { icon: Settings,          label: "System",        short: "System"  },
 }
@@ -140,6 +147,19 @@ const SECTION_TEACHER_NAV_HREFS = ["/my-sections", "/fydp", "/integrity", "/stud
 // with no teaching role, or an external examiner — get the FYDP workspace alone.
 const FYDP_FOCUS_NAV_HREFS = ["/fydp", "/fydp-marks", "/notifications"]
 
+// IQAC staff, department QA focal persons and external reviewers who hold no academic
+// role get the quality workspace alone.
+const IQAC_FOCUS_NAV_HREFS = ["/iqac/standards", "/iqac/evidence", "/notifications"]
+
+export function isIqacFocusView(permissions: string[]) {
+  return (
+    permissions.includes("iqac.read") &&
+    !permissions.includes("curriculum.read") &&
+    !permissions.includes("marks.enter") &&
+    !permissions.includes("fydp.marks.upload")
+  )
+}
+
 export function isFydpFocusView(permissions: string[]) {
   return (
     (permissions.includes("fydp.evaluate") ||
@@ -153,6 +173,7 @@ export function isFydpFocusView(permissions: string[]) {
 /** Where a staff account lands after signing in, and where the logo leads. */
 export function getHomeHref(permissions: string[]) {
   if (isSectionTeacherView(permissions)) return "/my-sections"
+  if (isIqacFocusView(permissions)) return "/iqac/standards"
   if (isFydpFocusView(permissions)) {
     if (permissions.includes("fydp.marks.upload")) return "/fydp-marks"
     if (FYDP_GUIDEBOOK_ENABLED) return "/fydp"
@@ -174,6 +195,9 @@ export function getVisibleNavItems(permissions: string[]): NavItem[] {
   }
   if (isFydpFocusView(permissions)) {
     return NAV_ITEMS.filter((item) => FYDP_FOCUS_NAV_HREFS.includes(item.href))
+  }
+  if (isIqacFocusView(permissions)) {
+    return NAV_ITEMS.filter((item) => IQAC_FOCUS_NAV_HREFS.includes(item.href))
   }
   return NAV_ITEMS.filter((item) => canViewNavItem(item, permissions))
 }

@@ -1,0 +1,330 @@
+"""
+Seed a synthetic IQAC picture into a DEMO organization: the BAC standards, IQAC accounts
+and an evidence repository at different stages of review.
+
+Run (backend dir, venv active):
+    python -m scripts.seed_iqac_demo --org-id <demo org id> [--no-upload]
+
+It installs the BAC framework (if missing), adds a second department (EEE) and five
+synthetic accounts (password Demo@2026): an IQAC Director, an IQAC Officer, a QA focal
+person for CSE and one for EEE, and an External Reviewer. Then it uploads about thirty
+generated one-page PDFs through the real IQAC service, so versions, links, reviews and
+the audit trail are what a real upload would leave: most verified, some waiting for
+review, two rejected with a reason, one expired and one about to expire.
+
+The PDFs are generated here and say they are synthetic; they are stored in Cloudinary
+(folder "iqac"), unless --no-upload is given, in which case nothing leaves the machine
+and the documents can't be opened. Evidence is only seeded into an organization that
+has none yet. Only runs on an organization flagged is_demo: it never touches real data.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import os
+import sys
+from dataclasses import dataclass
+from datetime import date, timedelta
+from uuid import UUID
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
+
+import app.main  # noqa: F401  (registers every model)
+from app.core.config import settings
+from app.core.security import hash_password
+from app.modules.iam.models import PasswordCredential, Role, User, UserRoleAssignment
+from app.modules.iqac import bac
+from app.modules.iqac.access import IqacAccess
+from app.modules.iqac.models import (
+    EvidenceDocument,
+    QualityCriterion,
+    QualityFramework,
+    QualityStandard,
+)
+from app.modules.iqac.service import IqacService, install_bac_framework
+from app.modules.org.models import Department, Organization
+
+PASSWORD = "Demo@2026"
+YEAR = "2025-2026"
+
+
+@dataclass(frozen=True)
+class Doc:
+    title: str
+    type: str
+    dept: str | None  # department short name; None: institution-wide
+    criteria: tuple[str, ...]
+    state: str = "VERIFIED"  # VERIFIED | PENDING | REJECTED
+    reason: str | None = None
+    valid_days: int | None = None  # valid_until = today + days (negative: expired)
+    versions: int = 1
+
+
+DOCS: tuple[Doc, ...] = (
+    Doc("Vision, mission and objectives of the university", "POLICY", None, ("1-1", "4-3")),
+    Doc("Strategic Plan 2024–2028", "PLAN", None, ("1-2",)),
+    Doc("Policy on prevention of sexual harassment", "POLICY", None, ("1-3",), valid_days=30),
+    Doc("Academic calendar 2025–2026", "NOTICE", None, ("1-4",)),
+    Doc("Class size policy", "POLICY", None, ("1-5", "8-1"), state="PENDING"),
+    Doc("Student information system: overview", "REPORT", None, ("1-6",)),
+    Doc("Organogram and terms of reference of academic bodies", "RECORD", None, ("2-1",)),
+    Doc("Community engagement report 2025", "REPORT", None, ("2-2",)),
+    Doc("Faculty recruitment policy", "POLICY", None, ("3-1", "7-1")),
+    Doc("Code of conduct for students, faculty and staff", "POLICY", None, ("3-2",)),
+    Doc("Admission policy and eligibility criteria", "POLICY", None, ("3-3", "6-1")),
+    Doc("Student handbook 2025", "REPORT", None, ("3-4", "5-7")),
+    Doc("Student grievance redress procedure", "POLICY", None, ("3-6",), state="REJECTED",
+        reason="This is the draft; upload the procedure as approved by the Syndicate."),
+    Doc("CSE curriculum committee minutes: stakeholder workshop", "MINUTES", "CSE",
+        ("4-1", "4-2")),
+    Doc("CSE PLO–course mapping matrix", "RECORD", "CSE", ("4-6", "5-8")),
+    Doc("CSE graduate profile and NQF mapping", "REPORT", "CSE", ("4-4", "4-5"),
+        state="PENDING"),
+    Doc("CSE sample course files (CSE101, CSE205)", "RECORD", "CSE", ("4-8", "5-2"),
+        versions=2),
+    Doc("Industrial attachment guidelines", "POLICY", "CSE", ("4-9",)),
+    Doc("Final exam moderation committee minutes, Fall 2025", "MINUTES", "CSE", ("5-6",)),
+    Doc("Assessment schemes published to students, Fall 2025", "NOTICE", "CSE", ("5-4",)),
+    Doc("Make-up class register, Fall 2025", "RECORD", "EEE", ("5-3",), state="PENDING"),
+    Doc("Orientation programme for new students, Spring 2026", "REPORT", None, ("6-4",)),
+    Doc("Academic advising assignments and follow-up", "RECORD", "CSE", ("6-5", "6-9")),
+    Doc("Alumni association constitution", "POLICY", None, ("6-6",), valid_days=-45),
+    Doc("Clubs and co-curricular activities report", "REPORT", None, ("6-7",)),
+    Doc("Faculty development and study leave policy", "POLICY", None, ("7-3", "7-4")),
+    Doc("Workload distribution policy", "POLICY", None, ("7-6",), state="PENDING"),
+    Doc("Library holdings and e-resources report 2025", "REPORT", None, ("8-2",)),
+    Doc("EEE laboratory equipment inventory", "RECORD", "EEE", ("8-4",), state="REJECTED",
+        reason="The inventory is from 2021; upload the current one."),
+    Doc("Research policy and research grant allocation", "POLICY", None, ("9-1", "9-3")),
+    Doc("IQAC committee notice and meeting minutes", "MINUTES", None, ("10-1",)),
+    Doc("Stakeholder survey results 2025", "SURVEY", None, ("10-2",), state="PENDING"),
+    Doc("Industry advisory board minutes", "MINUTES", "CSE", ("10-4", "4-1")),
+    Doc("Annual quality assurance report 2024–2025", "REPORT", None, ("10-5",)),
+)
+
+
+# ── A one-page PDF, written by hand (no PDF library needed) ───────────────────
+
+def _pdf(lines: list[str]) -> bytes:
+    def esc(text: str) -> str:
+        text = text.encode("latin-1", "replace").decode("latin-1")
+        return text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+    stream = ["BT", "/F1 11 Tf", "14 TL", "56 780 Td"]
+    for i, line in enumerate(lines):
+        if i == 0:
+            stream += ["/F1 16 Tf", f"({esc(line)}) Tj", "/F1 11 Tf", "T*", "T*"]
+        else:
+            stream += [f"({esc(line)}) Tj", "T*"]
+    stream.append("ET")
+    content = "\n".join(stream).encode("latin-1")
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] "
+        b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Length " + str(len(content)).encode() + b" >>\nstream\n" + content
+        + b"\nendstream",
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += f"{number} 0 obj\n".encode() + body + b"\nendobj\n"
+    xref = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode()
+    for offset in offsets:
+        out += f"{offset:010d} 00000 n \n".encode()
+    out += (f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n"
+            .encode())
+    return bytes(out)
+
+
+def _document_pdf(doc: Doc, dept_name: str | None, criteria: list[QualityCriterion],
+                  version: int) -> bytes:
+    lines = [
+        doc.title.replace("–", "-"),
+        "Demo University" + (f" - {dept_name}" if dept_name else ""),
+        f"Academic year {YEAR}" + (f" - version {version}" if version > 1 else ""),
+        "",
+        "SYNTHETIC DOCUMENT generated for the Obelytics IQAC demonstration.",
+        "It describes no real institution, person or decision.",
+        "",
+        "Submitted as evidence for:",
+    ]
+    for c in criteria:
+        lines.append(f"  BAC {c.code}  {c.title[:80]}")
+        if c.guidance:
+            lines.append(f"      expected: {c.guidance[:80]}")
+    lines += ["", "Approved by: [synthetic signatory]", f"Date: {date.today().isoformat()}"]
+    return _pdf(lines)
+
+
+# ── Seeding ───────────────────────────────────────────────────────────────────
+
+async def _user(db: AsyncSession, org_id: UUID, email: str, name: str, emp: str, role: str,
+                department_id: UUID | None = None) -> User:
+    found = (await db.execute(select(User).where(User.email == email))).scalar_one_or_none()
+    if found:
+        return found
+    role_row = (await db.execute(
+        select(Role).where(Role.organization_id == org_id, Role.name == role)
+    )).scalar_one()
+    user = User(organization_id=org_id, email=email, full_name=name, employee_id=emp,
+                status="ACTIVE", designation=role, department_id=department_id)
+    db.add(user)
+    await db.flush()
+    db.add(PasswordCredential(user_id=user.id, hashed_password=hash_password(PASSWORD),
+                              must_change_password=False))
+    db.add(UserRoleAssignment(user_id=user.id, role_id=role_row.id, scope_type="GLOBAL"))
+    await db.commit()
+    print(f"  account {email} ({role})")
+    return user
+
+
+async def _department(db: AsyncSession, org_id: UUID, name: str, short: str) -> Department:
+    found = (await db.execute(select(Department).where(
+        Department.organization_id == org_id, Department.short_name == short,
+        Department.status == "ACTIVE",
+    ))).scalar_one_or_none()
+    if found:
+        return found
+    dept = Department(organization_id=org_id, name=name, short_name=short)
+    db.add(dept)
+    await db.commit()
+    print(f"  department {short}")
+    return dept
+
+
+def _access(user: User, org_id: UUID, review: bool) -> IqacAccess:
+    return IqacAccess(org_id, user.id, user.department_id, can_upload=True, can_review=review,
+                      can_manage_framework=review)
+
+
+async def seed(org_id: UUID, upload: bool) -> None:
+    if not upload:
+        from app.core import storage
+
+        async def _skip(*args, **kwargs):
+            return None
+
+        storage.put_object = _skip
+
+    engine = create_async_engine(settings.DATABASE_URL, poolclass=NullPool)
+    session_factory = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
+    async with session_factory() as db:
+        org = await db.get(Organization, org_id)
+        if org is None:
+            sys.exit(f"No organization {org_id}")
+        if not getattr(org, "is_demo", False):
+            sys.exit(f"{org.name} is not a demo organization; refusing to seed it")
+        print(f"Seeding IQAC demo into {org.name}")
+
+        fw = (await db.execute(select(QualityFramework).where(
+            QualityFramework.organization_id == org_id, QualityFramework.code == bac.CODE,
+        ))).scalar_one_or_none()
+        if fw is None:
+            fw = await install_bac_framework(db, org_id)
+            await db.commit()
+            print(f"  installed {bac.CODE}: {len(bac.STANDARDS)} standards, "
+                  f"{bac.criteria_count()} criteria")
+
+        cse = (await db.execute(select(Department).where(
+            Department.organization_id == org_id, Department.short_name == "CSE",
+        ))).scalars().first()
+        if cse is None:
+            cse = await _department(db, org_id, "Department of Computer Science and Engineering",
+                                    "CSE")
+        eee = await _department(db, org_id, "Department of Electrical and Electronic Engineering",
+                                "EEE")
+        departments = {"CSE": cse, "EEE": eee}
+
+        director = await _user(db, org_id, "iqac.director@demo.example.edu",
+                               "Demo IQAC Director", "DEMO0201", "IQAC Director")
+        officer = await _user(db, org_id, "iqac.officer@demo.example.edu",
+                              "Demo IQAC Officer", "DEMO0202", "IQAC Officer")
+        focal = {
+            "CSE": await _user(db, org_id, "qa.cse@demo.example.edu", "Demo CSE QA Focal Person",
+                               "DEMO0203", "Department QA Focal Person", cse.id),
+            "EEE": await _user(db, org_id, "qa.eee@demo.example.edu", "Demo EEE QA Focal Person",
+                               "DEMO0204", "Department QA Focal Person", eee.id),
+        }
+        await _user(db, org_id, "reviewer@demo.example.edu", "Demo External Reviewer",
+                    "DEMO0205", "External Reviewer")
+
+        existing = await db.scalar(select(func.count(EvidenceDocument.id)).where(
+            EvidenceDocument.organization_id == org_id))
+        if existing:
+            print(f"  {existing} evidence documents already present; not adding more")
+            await engine.dispose()
+            return
+
+        criteria = {
+            c.code: c
+            for c in (await db.execute(
+                select(QualityCriterion)
+                .join(QualityStandard, QualityStandard.id == QualityCriterion.standard_id)
+                .where(QualityStandard.framework_id == fw.id)
+            )).scalars()
+        }
+        service = IqacService(db)
+        today = date.today()
+        for doc in DOCS:
+            dept = departments.get(doc.dept) if doc.dept else None
+            uploader = focal[doc.dept] if doc.dept else officer
+            reviewer = officer if doc.dept else director
+            up_access = _access(uploader, org_id, review=uploader is officer)
+            linked = [criteria[code] for code in doc.criteria]
+            body = _document_pdf(doc, dept.name if dept else None, linked, 1)
+            filename = doc.title.lower().replace(" ", "-").replace(":", "").replace(",", "")
+            filename = "".join(ch for ch in filename if ch.isalnum() or ch in "-()")[:60] + ".pdf"
+            detail = await service.upload(
+                up_access, filename=filename, content_type="application/pdf", body=body,
+                title=doc.title, document_type=doc.type,
+                description="Synthetic demo document.",
+                department_id=dept.id if dept else None, academic_year=YEAR,
+                valid_until=today + timedelta(days=doc.valid_days)
+                if doc.valid_days is not None else None,
+                criterion_ids=[c.id for c in linked],
+            )
+            review_access = _access(reviewer, org_id, review=True)
+            for version in range(2, doc.versions + 1):
+                # The earlier version was verified, then the department replaced it.
+                await service.verify(review_access, detail.id, None)
+                detail = await service.add_version(
+                    up_access, detail.id, filename=filename.replace(".pdf", f"-v{version}.pdf"),
+                    content_type="application/pdf",
+                    body=_document_pdf(doc, dept.name if dept else None, linked, version),
+                    note="Updated for Spring 2026",
+                )
+            if doc.state == "VERIFIED":
+                await service.verify(review_access, detail.id, "Checked against the original")
+            elif doc.state == "REJECTED":
+                await service.reject(review_access, detail.id, doc.reason or "Not acceptable")
+            print(f"  {doc.state:<9} {doc.title}")
+
+        summary = await service.framework_detail(_access(director, org_id, review=True), fw.id)
+        print(f"Done: {len(DOCS)} documents; {summary.met}/{summary.criteria} BAC criteria met "
+              f"({summary.readiness_pct}%), {summary.pending} in review, "
+              f"{summary.expired} expired, {summary.missing} missing.")
+    await engine.dispose()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--org-id", required=True, type=UUID)
+    parser.add_argument("--no-upload", action="store_true",
+                        help="Don't store the files in Cloudinary (they can't be opened then)")
+    args = parser.parse_args()
+    asyncio.run(seed(args.org_id, upload=not args.no_upload))
+
+
+if __name__ == "__main__":
+    main()

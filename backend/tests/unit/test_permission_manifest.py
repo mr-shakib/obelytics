@@ -141,4 +141,7 @@ def test_full_access_roles_include_every_seeded_permission():
     roles_by_name = {role["name"]: set(role["permissions"]) for role in ROLES}
 
     assert roles_by_name["Super Admin"] == all_codes
-    assert roles_by_name["Program Coordinator"] == all_codes
+    # The IQAC reviews programs' evidence, so coordinators may upload it but not verify it
+    # or change the quality framework.
+    iqac_only = {"iqac.evidence.verify", "iqac.framework.manage"}
+    assert roles_by_name["Program Coordinator"] == all_codes - iqac_only
