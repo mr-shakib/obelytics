@@ -66,6 +66,7 @@ from app.modules.curriculum.models import (
     Section,
     SectionOffering,
 )
+from app.modules.fydp.models import FYDPCompiledQuestion
 from app.modules.obe.models import CourseOutcome
 
 FYDP_COURSE_TYPE = "THESIS_DEFENSE"
@@ -93,6 +94,8 @@ class _Section:
     marks: dict[tuple[UUID, UUID], MarksheetMark]  # (question_id, enrollment_id)
     can_configure: bool
     teaches: bool  # always True for uploaders who aren't limited to their own sections
+    # Marks compiled from the FYDP boards (the FYDP module): read-only outside the FYDP page.
+    from_boards: bool = False
     blocked: str | None = None  # why this upload can't change the section
 
 
@@ -295,6 +298,11 @@ class FydpMarksImportService:
                 ResultPublication.status != "DRAFT",
             )
         )).all())
+        from_boards = set((await self._session.scalars(
+            select(FYDPCompiledQuestion.section_offering_id)
+            .where(FYDPCompiledQuestion.section_offering_id.in_(offering_ids))
+            .distinct()
+        )).all())
 
         taught: set[UUID] | None = None
         if acting_user_id is not None:
@@ -334,11 +342,18 @@ class FydpMarksImportService:
                 can_configure=configure_scope == "all"
                 or (configure_scope == "module_leader" and offering.batch_id in led_batches),
                 teaches=taught is None or offering.id in taught,
+                from_boards=offering.id in from_boards,
             )
             if not section.teaches:
                 section.blocked = "You don't teach this section"
             elif offering.id in locked:
                 section.blocked = "Results for this section are submitted, so its marks are locked"
+            elif section.from_boards:
+                # Overwriting them would make the result differ from the boards' decisions.
+                section.blocked = (
+                    "This section's marks are compiled from the FYDP boards; change them on "
+                    "the FYDP page"
+                )
             else:
                 section.blocked = _term_block(term.status)
             sections.append(section)
@@ -395,9 +410,11 @@ class FydpMarksImportService:
         scope = await self._load(
             org_id, user_id, acting_user_id, "none", course_id, term_id, section_offering_id
         )
+        # Sections marked through the FYDP boards take no upload, so they get no rows.
         sections = [
             s for s in scope.sections
-            if s.teaches and (section_offering_id is None or s.offering.id == section_offering_id)
+            if s.teaches and not s.from_boards
+            and (section_offering_id is None or s.offering.id == section_offering_id)
         ]
 
         full_marks: dict[str, set[Decimal]] = defaultdict(set)

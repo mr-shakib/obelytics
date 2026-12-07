@@ -257,7 +257,7 @@ export function MarksheetClient({ sectionOfferingId }: Props) {
                 {isLab
                   ? "Enter Lab Final marks before submitting"
                   : isThesis
-                    ? "Enter FYDP marks before submitting"
+                    ? "Enter or upload the FYDP marks, or compile them on the FYDP page, before submitting"
                     : "Enter both MID and FINAL marks before submitting"}
               </div>
             )}

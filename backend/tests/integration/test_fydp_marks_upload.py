@@ -31,6 +31,7 @@ from app.modules.curriculum.models import (
     Section,
     SectionOffering,
 )
+from app.modules.fydp.models import FYDPCompiledQuestion
 from app.modules.iam.models import User
 from app.modules.obe.models import CourseOutcome
 from app.modules.org.models import Department, Program
@@ -369,6 +370,41 @@ async def test_locked_sections_are_skipped(
     assert any("1 student is skipped" in w for w in p["warnings"])
     assert (await _send(client, "import", auth_headers, data, _course_params(c))).status_code == 200
     assert set(await _saved(db_session, c)) == {("A0", "CO1"), ("A0", "CO2"), ("A0", "CO3")}
+
+
+async def test_sections_compiled_from_the_fydp_boards_are_skipped(
+    client: AsyncClient, db_session: AsyncSession, auth_headers,
+):
+    c = await _fydp_course(db_session)
+    await _set_up(client, auth_headers, c)
+    ids = c["ids"]
+    first = _xlsx([["ID", "CO1", "CO2", "CO3"], [ids["A0"], 1, 2, 3], [ids["B0"], 4, 5, 6]])
+    assert (await _send(client, "import", auth_headers, first, _course_params(c))).status_code == 200
+    # Section B's marksheet now holds marks compiled from the FYDP boards.
+    for question_id in (await db_session.scalars(
+        select(MarksheetQuestion.id).where(
+            MarksheetQuestion.section_offering_id == c["offerings"]["B"]
+        )
+    )).all():
+        db_session.add(FYDPCompiledQuestion(
+            organization_id=TEST_ORG_ID, section_offering_id=c["offerings"]["B"],
+            question_id=question_id,
+        ))
+    await db_session.commit()
+
+    data = _xlsx([["ID", "CO1", "CO2", "CO3"], [ids["A0"], 7, 8, 9], [ids["B0"], 9, 9, 19]])
+    p = (await _send(client, "preview", auth_headers, data, _course_params(c))).json()
+    assert p["marks_to_save"] == 3
+    assert p["rows"][1]["status"] == "skipped" and "FYDP boards" in p["rows"][1]["note"]
+    assert (await _send(client, "import", auth_headers, data, _course_params(c))).status_code == 200
+    saved = await _saved(db_session, c)
+    assert [saved[("A0", co)] for co in ("CO1", "CO2", "CO3")] == [7, 8, 9]
+    assert [saved[("B0", co)] for co in ("CO1", "CO2", "CO3")] == [4, 5, 6]
+
+    # The template has no rows for section B.
+    template = await client.get(f"{BASE}/template", headers=auth_headers, params=_course_params(c))
+    sheet = load_workbook(io.BytesIO(template.content))["FYDP marks"]
+    assert {row[2] for row in sheet.iter_rows(min_row=2, values_only=True)} == {f"A{c['sfx']}"}
 
 
 async def test_only_fydp_courses_take_an_upload(
