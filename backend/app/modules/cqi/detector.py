@@ -19,10 +19,11 @@ from app.modules.attainment.models import COAttainmentResult, POAttainmentResult
 from app.modules.cqi.models import COAttainmentGap, POAttainmentGap
 from app.modules.curriculum.models import Curriculum, SectionOffering
 
-# The engine treats a program outcome as attained when its offering-level
-# attainment exceeds 50% (see AttainmentEngine, PO computation step). Program
-# level roll-up applies the same bar to the mean across offerings.
-PO_THRESHOLD_PCT = Decimal("50.00")
+# A program outcome is attained in a section when more than the curriculum's PO target
+# (`Curriculum.po_target_pct`, set by the Program Coordinator; 50% by default) of its
+# students reach the CO threshold. The program + term roll-up applies the same target to
+# the mean across sections; when the sections' curricula set different targets, the
+# strictest one applies.
 
 
 class CQIGapDetector:
@@ -130,12 +131,12 @@ class CQIGapDetector:
     ) -> None:
         """
         Aggregate every offering in this program + term that measured each PO,
-        then flag the POs whose mean attainment sits at or below the threshold.
+        then flag the POs whose mean attainment sits at or below the PO target.
         """
         rows = list(
             (
                 await self._session.execute(
-                    select(POAttainmentResult)
+                    select(POAttainmentResult, Curriculum.po_target_pct)
                     .join(
                         SectionOffering,
                         SectionOffering.id == POAttainmentResult.section_offering_id,
@@ -149,14 +150,17 @@ class CQIGapDetector:
                         )
                     )
                 )
-            ).scalars().all()
+            ).all()
         )
         if not rows:
             return
 
         totals: dict[UUID, list[POAttainmentResult]] = {}
-        for row in rows:
+        targets: dict[UUID, Decimal] = {}
+        for row, target in rows:
             totals.setdefault(row.program_outcome_id, []).append(row)
+            target = Decimal(str(target))
+            targets[row.program_outcome_id] = max(targets.get(row.program_outcome_id, target), target)
 
         existing = {
             gap.program_outcome_id: gap
@@ -180,7 +184,8 @@ class CQIGapDetector:
                 2,
             )
             attained_count = sum(1 for r in po_rows if r.is_attained)
-            is_attained = mean_pct > PO_THRESHOLD_PCT
+            target_pct = targets[po_id]
+            is_attained = mean_pct > target_pct
             gap = existing.get(po_id)
 
             if is_attained:
@@ -196,7 +201,7 @@ class CQIGapDetector:
                         academic_term_id=academic_term_id,
                         program_outcome_id=po_id,
                         aggregate_attainment_pct=mean_pct,
-                        threshold_pct=PO_THRESHOLD_PCT,
+                        threshold_pct=target_pct,
                         contributing_offering_count=offering_count,
                         attained_offering_count=attained_count,
                         status="OPEN",
@@ -205,7 +210,7 @@ class CQIGapDetector:
                 continue
 
             gap.aggregate_attainment_pct = mean_pct
-            gap.threshold_pct = PO_THRESHOLD_PCT
+            gap.threshold_pct = target_pct
             gap.contributing_offering_count = offering_count
             gap.attained_offering_count = attained_count
             if gap.status == "CLOSED":

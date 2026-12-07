@@ -60,6 +60,8 @@ type ResultSubmission = {
 
 type AttainmentResponse = {
   threshold_co_score_pct: number
+  /** A PO is attained above this % (the curriculum's PO target). */
+  po_target_pct?: number | string
   cos: Array<{ co_code: string; students_above_threshold: number; total_students: number; is_attained: boolean }>
   pos: Array<{ po_code: string; students_above_threshold: number; total_students: number; is_attained: boolean }>
 }
@@ -236,6 +238,7 @@ export function CourseResultDashboardClient({ courseId }: Props) {
       const threshold = Number(
         rows.find((row) => row.attainment)?.attainment?.threshold_co_score_pct ?? 50
       )
+      const poTarget = Number(rows.find((row) => row.attainment)?.attainment?.po_target_pct ?? 50)
 
       return {
         rows,
@@ -249,6 +252,7 @@ export function CourseResultDashboardClient({ courseId }: Props) {
         coGrouped,
         poGrouped,
         threshold,
+        poTarget,
       }
     },
   })
@@ -385,7 +389,7 @@ export function CourseResultDashboardClient({ courseId }: Props) {
                       <Bar key={code} dataKey={code} name={code} fill={codeColor(i)} radius={[3, 3, 0, 0]}>
                         {dashboard.poGrouped.map((row) => {
                           const value = row[code] as number | null
-                          const below = value != null && value < dashboard.threshold
+                          const below = value != null && value <= dashboard.poTarget
                           return (
                             <Cell
                               key={row.section}
@@ -410,7 +414,7 @@ export function CourseResultDashboardClient({ courseId }: Props) {
                       {activePoData.map((entry) => (
                         <Cell
                           key={entry.section}
-                          fill={entry.value < dashboard.threshold ? STATUS_CRITICAL : PO_COLOR}
+                          fill={entry.value <= dashboard.poTarget ? STATUS_CRITICAL : PO_COLOR}
                           stroke={entry.isAverage ? "#111827" : undefined}
                           strokeWidth={entry.isAverage ? 2 : 0}
                           strokeDasharray={entry.isAverage ? "3 2" : undefined}
@@ -468,7 +472,7 @@ export function CourseResultDashboardClient({ courseId }: Props) {
 
           <div className="grid gap-4 xl:grid-cols-[1fr_1.25fr]">
             <SummaryCard title="Average CO Attainment Across Sections" items={dashboard.coSummary} threshold={dashboard.threshold} />
-            <SummaryCard title="Average PO Attainment Across Sections" items={dashboard.poSummary} threshold={dashboard.threshold} />
+            <SummaryCard title="Average PO Attainment Across Sections" items={dashboard.poSummary} threshold={dashboard.poTarget} strictlyAbove />
           </div>
 
           <ChartCard
@@ -528,7 +532,13 @@ export function CourseResultDashboardClient({ courseId }: Props) {
   )
 }
 
-function SummaryCard({ title, items, threshold }: { title: string; items: Array<{ code: string; value: number }>; threshold: number }) {
+function SummaryCard({ title, items, threshold, strictlyAbove = false }: {
+  title: string
+  items: Array<{ code: string; value: number }>
+  threshold: number
+  /** POs are attained above their target; COs at or above the threshold. */
+  strictlyAbove?: boolean
+}) {
   return (
     <Card>
       <CardHeader><CardTitle className="flex items-center gap-2 text-sm"><BarChart3 className="h-4 w-4" />{title}</CardTitle></CardHeader>
@@ -536,7 +546,7 @@ function SummaryCard({ title, items, threshold }: { title: string; items: Array<
         {items.length === 0 ? <p className="text-sm text-muted-foreground">No attainment data yet.</p> : items.map((item) => (
           <div key={item.code} className="flex items-center justify-between rounded border px-3 py-2">
             <span className="font-medium">{item.code}</span>
-            <Badge variant={item.value >= threshold ? "default" : "destructive"}>{item.value}%</Badge>
+            <Badge variant={(strictlyAbove ? item.value > threshold : item.value >= threshold) ? "default" : "destructive"}>{item.value}%</Badge>
           </div>
         ))}
       </CardContent>

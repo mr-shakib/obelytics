@@ -57,6 +57,8 @@ type ResultSubmission = {
 }
 
 type AttainmentResponse = {
+  /** A PO is attained above this % (the curriculum's PO target). */
+  po_target_pct?: string | number
   pos: Array<{ po_code: string; students_above_threshold: number; total_students: number }>
 }
 
@@ -131,8 +133,11 @@ export function BatchPoDashboardClient({ batchId }: Props) {
       }
 
       const poCodes = Array.from(poValues.keys()).sort(naturalSort)
+      // Sections of one batch share a curriculum; if not, the strictest target applies.
+      const targets = rows.map((r) => Number(r.attainment?.po_target_pct ?? 50))
       return {
         rows,
+        poTarget: targets.length ? Math.max(...targets) : 50,
         poSummary: poCodes.map((code) => ({ code, value: average(poValues.get(code) ?? []) })),
         courseRows: Array.from(coursePoValues.values()).map((entry) => ({
           course: entry.course,
@@ -309,7 +314,7 @@ export function BatchPoDashboardClient({ batchId }: Props) {
               ) : dashboard.poSummary.map((po) => (
                 <div key={po.code} className="flex items-center justify-between rounded border px-3 py-2">
                   <span className="font-medium">{po.code}</span>
-                  <Badge variant={po.value >= 50 ? "default" : "destructive"}>{po.value}%</Badge>
+                  <Badge variant={po.value > dashboard.poTarget ? "default" : "destructive"}>{po.value}%</Badge>
                 </div>
               ))}
             </CardContent>

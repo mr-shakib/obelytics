@@ -59,6 +59,7 @@ const schema = z.object({
   batch_name: z.string().min(1, "Batch is required").max(100),
   term_structure: z.enum(["TRIMESTER", "BI_SEMESTER"]),
   threshold_co_score_pct: z.number().min(0, "0–100").max(100, "0–100"),
+  po_target_pct: z.number().min(0, "0–100").max(100, "0–100"),
 })
 type FormValues = z.infer<typeof schema>
 
@@ -131,7 +132,7 @@ export function CurriculaClient() {
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
-    defaultValues: { term_structure: "TRIMESTER", version_number: 1, threshold_co_score_pct: 50 },
+    defaultValues: { term_structure: "TRIMESTER", version_number: 1, threshold_co_score_pct: 50, po_target_pct: 50 },
   })
 
   const watchedYear = watch("effective_year")
@@ -175,6 +176,7 @@ export function CurriculaClient() {
           program_id: values.program_id,
           effective_year: values.effective_year,
           threshold_co_score_pct: values.threshold_co_score_pct,
+          po_target_pct: values.po_target_pct,
         },
       } as never)
       const created = (curriculum as unknown) as { id: string }
@@ -205,7 +207,7 @@ export function CurriculaClient() {
       setSelProgramId("")
       setSelBatchName("")
       setSelTermStructure("TRIMESTER")
-      reset({ term_structure: "TRIMESTER", version_number: 1, threshold_co_score_pct: 50 })
+      reset({ term_structure: "TRIMESTER", version_number: 1, threshold_co_score_pct: 50, po_target_pct: 50 })
     },
     onError: () => toast.error("Failed to create curriculum"),
   })
@@ -215,7 +217,7 @@ export function CurriculaClient() {
     setSelProgramId("")
     setSelBatchName("")
     setSelTermStructure("TRIMESTER")
-    reset({ term_structure: "TRIMESTER", version_number: 1, threshold_co_score_pct: 50 })
+    reset({ term_structure: "TRIMESTER", version_number: 1, threshold_co_score_pct: 50, po_target_pct: 50 })
   }
 
   return (
@@ -307,7 +309,7 @@ export function CurriculaClient() {
                       )}
                     </div>
                     <div className="space-y-1.5">
-                      <Label htmlFor="threshold_co_score_pct">Threshold (%)</Label>
+                      <Label htmlFor="threshold_co_score_pct">CO threshold (%)</Label>
                       <Input
                         id="threshold_co_score_pct"
                         type="number"
@@ -321,6 +323,27 @@ export function CurriculaClient() {
                         <p className="text-xs text-destructive">{errors.threshold_co_score_pct.message}</p>
                       )}
                     </div>
+                  </div>
+                  <div className="grid grid-cols-3 gap-3">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="po_target_pct">PO target (%)</Label>
+                      <Input
+                        id="po_target_pct"
+                        type="number"
+                        min={0}
+                        max={100}
+                        step="1"
+                        placeholder="50"
+                        {...register("po_target_pct", { valueAsNumber: true })}
+                      />
+                      {errors.po_target_pct && (
+                        <p className="text-xs text-destructive">{errors.po_target_pct.message}</p>
+                      )}
+                    </div>
+                    <p className="col-span-2 self-end pb-1 text-xs text-muted-foreground">
+                      A student passes a CO when they score at least the CO threshold. A PO is attained
+                      when more than the PO target&apos;s share of students pass it.
+                    </p>
                   </div>
 
                   {/* Batch + Semesters side by side */}

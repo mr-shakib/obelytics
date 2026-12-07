@@ -96,7 +96,7 @@ frontend/
 
 ## Testing
 
-- The full suite passes (526 tests, 2026-12-08); keep it green.
+- The full suite passes (530 tests, 2026-12-08); keep it green.
 - Tests use a **separate `obelytics_test` database** (auto-created from main DB name + `_test` suffix)
 - Docker must be running for tests
 - pytest-asyncio with `asyncio_mode = "auto"` and session-scoped event loop
@@ -106,7 +106,7 @@ frontend/
 
 ## Migrations
 
-- Sequential naming: `0001_description.py` through `0066_...`
+- Sequential naming: `0001_description.py` through `0067_...`
 - Auto-generate from model changes: `alembic revision --autogenerate -m "what changed"`
 - Always review generated file in `migrations/versions/` before applying
 - Run from `backend/` with venv activated
@@ -141,7 +141,7 @@ FYDP (`THESIS_DEFENSE`, shown as "FYDP") courses are marked once per CO, like a 
 
 ## CQI (continuous improvement)
 
-`backend/app/modules/cqi/` keeps attainment gaps: a CO gap per section offering, a PO gap per program and term. The attainment engine finds them whenever a section's result is published; it reads the section's locked assessments if it has any, otherwise the marksheet (the same figures as the marksheet's attainment view). Coordinators (`cqi.gap.waive`) see their programs' gaps on `/cqi` and can waive or reopen one with a reason (audit-logged); teachers and module leaders see only the CO gaps of sections they teach or lead. A CO gap is ADDRESSED while an improvement plan for its section has an accepted action for that CO. After a change to how attainment is computed, run `python -m scripts.recompute_attainment` (idempotent; waivers are kept).
+`backend/app/modules/cqi/` keeps attainment gaps: a CO gap per section offering, a PO gap per program and term. Each curriculum sets two values: the CO threshold (`threshold_co_score_pct`; a student passes a CO at or above it, and a CO is attained when at least that share of students pass) and the PO target (`po_target_pct`, default 50; a PO is attained when more than that share of students pass it, and a program's PO mean at or below it is a gap). Changing either on a curriculum recomputes its published sections. The attainment engine finds them whenever a section's result is published; it reads the section's locked assessments if it has any, otherwise the marksheet (the same figures as the marksheet's attainment view). Coordinators (`cqi.gap.waive`) see their programs' gaps on `/cqi` and can waive or reopen one with a reason (audit-logged); teachers and module leaders see only the CO gaps of sections they teach or lead. A CO gap is ADDRESSED while an improvement plan for its section has an accepted action for that CO. After a change to how attainment is computed, run `python -m scripts.recompute_attainment` (idempotent; waivers are kept).
 
 ## Never commit (this repo is public)
 

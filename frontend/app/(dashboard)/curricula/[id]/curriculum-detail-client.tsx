@@ -44,6 +44,8 @@ type Curriculum = {
   effective_year: number
   version_number: number
   status: string
+  threshold_co_score_pct: string | number
+  po_target_pct: string | number
 }
 
 type Program = { id: string; title?: string; name?: string; acronym?: string }
@@ -75,6 +77,8 @@ type Course = {
 
 const editSchema = z.object({
   name: z.string().min(1, "Name is required").max(255),
+  threshold_co_score_pct: z.number({ error: "0–100" }).min(0, "0–100").max(100, "0–100"),
+  po_target_pct: z.number({ error: "0–100" }).min(0, "0–100").max(100, "0–100"),
 })
 type EditValues = z.infer<typeof editSchema>
 
@@ -210,7 +214,13 @@ export function CurriculumDetailClient({ id }: Props) {
 
   const editForm = useForm<EditValues>({
     resolver: zodResolver(editSchema),
-    values: curriculum ? { name: curriculum.name } : undefined,
+    values: curriculum
+      ? {
+          name: curriculum.name,
+          threshold_co_score_pct: Number(curriculum.threshold_co_score_pct),
+          po_target_pct: Number(curriculum.po_target_pct),
+        }
+      : undefined,
   })
 
   const editMutation = useMutation({
@@ -361,6 +371,14 @@ export function CurriculumDetailClient({ id }: Props) {
                 <p className="text-muted-foreground">Version</p>
                 <p className="font-medium">v{curriculum.version_number}</p>
               </div>
+              <div>
+                <p className="text-muted-foreground">CO threshold</p>
+                <p className="font-medium">{Number(curriculum.threshold_co_score_pct)}%</p>
+              </div>
+              <div>
+                <p className="text-muted-foreground">PO target</p>
+                <p className="font-medium">{Number(curriculum.po_target_pct)}%</p>
+              </div>
             </div>
 
             <PermissionGate permission="curriculum.update">
@@ -379,6 +397,37 @@ export function CurriculumDetailClient({ id }: Props) {
                     </p>
                   )}
                 </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-2">
+                    <Label htmlFor="edit-co-threshold">CO threshold (%)</Label>
+                    <Input
+                      id="edit-co-threshold" type="number" min={0} max={100} step="0.5"
+                      {...editForm.register("threshold_co_score_pct", { valueAsNumber: true })}
+                    />
+                    {editForm.formState.errors.threshold_co_score_pct && (
+                      <p className="text-sm text-destructive">
+                        {editForm.formState.errors.threshold_co_score_pct.message}
+                      </p>
+                    )}
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="edit-po-target">PO target (%)</Label>
+                    <Input
+                      id="edit-po-target" type="number" min={0} max={100} step="0.5"
+                      {...editForm.register("po_target_pct", { valueAsNumber: true })}
+                    />
+                    {editForm.formState.errors.po_target_pct && (
+                      <p className="text-sm text-destructive">
+                        {editForm.formState.errors.po_target_pct.message}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  A student passes a CO when they score at least the CO threshold. A PO is attained
+                  when more than the PO target&apos;s share of students pass it. Changing either
+                  updates the attainment and CQI gaps of published sections.
+                </p>
                 <Button
                   type="submit"
                   form="edit-curriculum-form"

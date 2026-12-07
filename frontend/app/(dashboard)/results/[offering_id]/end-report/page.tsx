@@ -34,6 +34,8 @@ type EndReport = {
   // Computed from actual marks + the course's CO-PO mapping, not manually
   // entered like co_attainment above.
   po_attainment: Record<string, number>
+  /** A PO is attained above this % (the curriculum's PO target). */
+  po_target_pct?: number
   unattained_co_explanations: { co_code: string; reason: string; suggestion: string }[]
   teacher_feedback: string | null
   course_drive_link: string | null
@@ -293,7 +295,7 @@ export default function EndReportReviewPage() {
           {Object.keys(endReport.po_attainment).length > 0 ? (
             <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-3">
               {Object.entries(endReport.po_attainment).map(([poCode, pct]) => {
-                const attained = pct >= 50
+                const attained = pct > (endReport.po_target_pct ?? 50)
                 return (
                   <div key={poCode} className="text-center p-3 rounded-lg border">
                     <div className="font-mono font-semibold text-lg">{poCode}</div>

@@ -408,6 +408,8 @@ class StudentAttainmentRow(BaseModel):
 
 class MarksheetAttainmentResponse(BaseModel):
     threshold_co_score_pct: Decimal
+    # A PO is attained when more than this % of students reach the CO threshold on it.
+    po_target_pct: Decimal = Decimal("50.00")
     cos: list[COAttainmentPreview]
     pos: list[POAttainmentPreview]
     students: list[StudentAttainmentRow]
@@ -469,6 +471,8 @@ class CourseEndReportResponse(BaseModel):
     # Computed from actual marksheet marks + the course's CO-PO mapping — not
     # manually entered by the section teacher, unlike co_attainment above.
     po_attainment: dict[str, float]
+    # A PO is attained when its figure is above this target (the curriculum's PO target).
+    po_target_pct: float = 50.0
     unattained_co_explanations: list[UnattainedCOExplanation]
     teacher_feedback: str | None
     course_drive_link: str | None

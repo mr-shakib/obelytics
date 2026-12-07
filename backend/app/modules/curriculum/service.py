@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy import select
@@ -140,6 +141,7 @@ class CurriculumService:
             version_number=1,
             status="DRAFT",
             threshold_co_score_pct=body.threshold_co_score_pct,
+            po_target_pct=body.po_target_pct,
         )
         result = await self._repo.create(curriculum)
         await self._session.commit()
@@ -166,6 +168,8 @@ class CurriculumService:
             version_number=old.version_number + 1,
             parent_curriculum_id=old.id,
             status="DRAFT",
+            threshold_co_score_pct=old.threshold_co_score_pct,
+            po_target_pct=old.po_target_pct,
         )
         result = await self._repo.create(new_curriculum)
         await self._session.commit()
@@ -283,9 +287,37 @@ class CurriculumService:
         if curriculum.status not in _MODIFIABLE_STATUSES:
             raise CurriculumLockedError()
         data = body.model_dump(exclude_none=True)
+        thresholds_changed = any(
+            key in data and Decimal(str(data[key])) != Decimal(str(getattr(curriculum, key)))
+            for key in ("threshold_co_score_pct", "po_target_pct")
+        )
         result = await self._repo.update(curriculum, data)
+        if thresholds_changed:
+            await self._recompute_published(curriculum.id, org_id)
         await self._session.commit()
         return result
+
+    async def _recompute_published(self, curriculum_id: UUID, org_id: UUID) -> None:
+        """
+        A threshold or the PO target changed: recompute attainment, and with it the CQI
+        gaps, of this curriculum's published sections so they follow the new values at
+        once. Idempotent; waived gaps keep their waivers.
+        """
+        from app.modules.assessment.models import ResultPublication
+        from app.modules.attainment.engine import AttainmentEngine
+
+        offering_ids = (await self._session.scalars(
+            select(SectionOffering.id)
+            .join(ResultPublication, ResultPublication.section_offering_id == SectionOffering.id)
+            .where(
+                SectionOffering.curriculum_id == curriculum_id,
+                SectionOffering.organization_id == org_id,
+                ResultPublication.status == "PUBLISHED",
+            )
+        )).all()
+        engine = AttainmentEngine(self._session)
+        for offering_id in offering_ids:
+            await engine.compute_for_section_offering(offering_id, org_id)
 
     async def list_active(
         self, org_id: UUID, program_id: UUID | None = None

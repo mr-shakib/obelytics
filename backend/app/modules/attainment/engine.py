@@ -61,7 +61,7 @@ class AttainmentEngine:
         course_id = section_offering.course_id
 
         # 2. Load attainment threshold from the curriculum (set by the Program Coordinator).
-        threshold_co_score_pct = await self._load_thresholds(curriculum_id)
+        threshold_co_score_pct, po_target_pct = await self._load_thresholds(curriculum_id)
 
         # 3. Load LOCKED assessments for this offering
         assessments_result = await self._session.execute(
@@ -259,7 +259,7 @@ class AttainmentEngine:
                 Decimal(str(above_threshold)) / Decimal(str(total_students)) * Decimal("100")
                 if total_students > 0 else Decimal("0")
             )
-            po_is_attained = po_attainment_pct > Decimal("50")
+            po_is_attained = po_attainment_pct > po_target_pct
 
             po_result = POAttainmentResult(
                 id=uuid.uuid4(),
@@ -316,9 +316,9 @@ class AttainmentEngine:
                 )
             )
 
-    async def _load_thresholds(self, curriculum_id: UUID) -> Decimal:
-        """Attainment threshold for a curriculum, set by the Program Coordinator.
-        Falls back to 50% if the curriculum can't be found."""
+    async def _load_thresholds(self, curriculum_id: UUID) -> tuple[Decimal, Decimal]:
+        """The curriculum's CO threshold and PO target, set by the Program Coordinator.
+        Fall back to 50% if the curriculum can't be found."""
         from app.modules.curriculum.models import Curriculum
 
         curriculum = (await self._session.execute(
@@ -326,6 +326,9 @@ class AttainmentEngine:
         )).scalar_one_or_none()
 
         if curriculum is not None:
-            return Decimal(str(curriculum.threshold_co_score_pct))
+            return (
+                Decimal(str(curriculum.threshold_co_score_pct)),
+                Decimal(str(curriculum.po_target_pct)),
+            )
 
-        return Decimal("50.00")
+        return Decimal("50.00"), Decimal("50.00")

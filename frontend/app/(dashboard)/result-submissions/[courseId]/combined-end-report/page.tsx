@@ -38,6 +38,8 @@ type CombinedData = {
   all_unattained_explanations: { co_code: string; reason: string; suggestion: string; section_name: string }[]
   section_feedbacks: { section_name: string; feedback: string }[]
   co_threshold: number
+  /** A PO is attained above this % (the curriculum's PO target). */
+  po_target?: number
   unattained_cos: string[]
 }
 
@@ -248,7 +250,7 @@ export default function CombinedEndReportPage() {
           {Object.keys(data.combined_po_attainment).length > 0 ? (
             <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-3">
               {Object.entries(data.combined_po_attainment).map(([poCode, pct]) => {
-                const attained = pct >= 50
+                const attained = pct > (data.po_target ?? 50)
                 return (
                   <div key={poCode} className="text-center p-3 rounded-lg border">
                     <div className="font-mono font-semibold text-lg">{poCode}</div>

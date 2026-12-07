@@ -52,6 +52,8 @@ type StudentAttainmentRow = {
 
 type AttainmentResponse = {
   threshold_co_score_pct: number
+  /** A PO is attained when more than this % of students reach the CO threshold. */
+  po_target_pct?: number | string
   cos: COAttainment[]
   pos: POAttainment[]
   students: StudentAttainmentRow[]
@@ -125,6 +127,7 @@ export function AttainmentPanel({ sectionOfferingId }: Props) {
     <div className="space-y-6">
       <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
         <Badge variant="outline">Attainment threshold: {Number(data.threshold_co_score_pct)}%</Badge>
+        <Badge variant="outline">PO target: above {Number(data.po_target_pct ?? 50)}% of students</Badge>
         <Badge variant="secondary">% achieved = students at/above threshold</Badge>
       </div>
 
@@ -143,7 +146,7 @@ export function AttainmentPanel({ sectionOfferingId }: Props) {
             <CardTitle className="text-sm">Program Outcome Attainment</CardTitle>
           </CardHeader>
           <CardContent>
-            <AttainmentBar data={poData} threshold={Number(data.threshold_co_score_pct)} label="% Students Achieved" />
+            <AttainmentBar data={poData} threshold={Number(data.po_target_pct ?? 50)} label="% Students Achieved" />
           </CardContent>
         </Card>
       </div>

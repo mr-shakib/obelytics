@@ -1126,6 +1126,17 @@ async def _assert_section_teacher(session: AsyncSession, section_offering_id: UU
 _FINAL_ONLY_LABEL = {"LAB": "LAB FINAL", "THESIS_DEFENSE": "FYDP"}
 
 
+async def load_po_target(session: AsyncSession, curriculum_id: UUID | None) -> Decimal:
+    """The curriculum's PO target: a PO is attained when more than this % of the students
+    reach the CO threshold on it. 50% if the curriculum can't be found."""
+    if curriculum_id is None:
+        return Decimal("50.00")
+    target = await session.scalar(
+        select(Curriculum.po_target_pct).where(Curriculum.id == curriculum_id)
+    )
+    return Decimal(str(target)) if target is not None else Decimal("50.00")
+
+
 class MarksheetService:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
@@ -1384,6 +1395,7 @@ class MarksheetService:
         threshold_co_score_pct = await self._load_thresholds(
             org_id, offering.curriculum_id
         )
+        po_target_pct = await load_po_target(self._session, offering.curriculum_id)
 
         questions = await self._question_repo.list_by_offering(offering_id)
         co_questions = [q for q in questions if q.course_outcome_id is not None]
@@ -1567,7 +1579,7 @@ class MarksheetService:
                     contributing_co_count=po_contributing_count[po_id],
                     students_above_threshold=po_threshold_pass_count[po_id],
                     total_students=total_students,
-                    is_attained=po_attainment_by_po[po_id] > Decimal("50"),
+                    is_attained=po_attainment_by_po[po_id] > po_target_pct,
                 )
             )
 
@@ -1579,6 +1591,7 @@ class MarksheetService:
 
         return MarksheetAttainmentResponse(
             threshold_co_score_pct=threshold_co_score_pct,
+            po_target_pct=po_target_pct,
             cos=co_previews,
             pos=po_previews,
             students=students,
@@ -2297,6 +2310,7 @@ class CourseEndReportService:
             term_year=row.term_year,
             credits=row.credits,
             po_attainment=po_attainment,
+            po_target_pct=float(attainment.po_target_pct),
         )
 
     async def save_draft(self, section_offering_id: UUID, body, org_id: UUID, user_id: UUID) -> CourseEndReport:
@@ -2759,6 +2773,7 @@ class CourseEndReportService:
 
         curriculum_id = rows[0][0].curriculum_id if rows else None
         threshold = await self._get_co_threshold(org_id, curriculum_id)
+        po_target = float(await load_po_target(self._session, curriculum_id))
         unattained_cos = sorted(
             code for code, pct in co_attainment_avg.items() if float(pct) < threshold
         )
@@ -2792,6 +2807,7 @@ class CourseEndReportService:
             "all_unattained_explanations": all_unattained,
             "section_feedbacks": section_feedbacks,
             "co_threshold": threshold,
+            "po_target": po_target,
             "unattained_cos": unattained_cos,
         }
 

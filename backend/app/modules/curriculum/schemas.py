@@ -14,12 +14,14 @@ class CurriculumCreate(BaseModel):
     name: str = Field(min_length=1, max_length=255)
     effective_year: int = Field(ge=1900, le=2100)
     threshold_co_score_pct: Decimal = Field(default=Decimal("50"), ge=0, le=100)
+    po_target_pct: Decimal = Field(default=Decimal("50"), ge=0, le=100)
 
 
 class CurriculumUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=255)
     description: str | None = None
     threshold_co_score_pct: Decimal | None = Field(default=None, ge=0, le=100)
+    po_target_pct: Decimal | None = Field(default=None, ge=0, le=100)
 
 
 class CurriculumResponse(BaseModel):
@@ -32,6 +34,7 @@ class CurriculumResponse(BaseModel):
     parent_curriculum_id: UUID | None
     status: str
     threshold_co_score_pct: Decimal
+    po_target_pct: Decimal
     archived_at: datetime | None
     created_at: datetime
     updated_at: datetime

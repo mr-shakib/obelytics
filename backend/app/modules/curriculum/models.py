@@ -42,6 +42,10 @@ class Curriculum(Base):
     # A student passes a CO when score ≥ this %; a CO is attained when
     # ≥ this % of students pass it (same value drives both checks).
     threshold_co_score_pct = Column(Numeric(5, 2), nullable=False, server_default=sa.text("50.00"))
+    # Class-level target for program outcomes: a PO is attained in a section when more
+    # than this % of its students reach threshold_co_score_pct on that PO. CQI flags a
+    # PO gap when the program's mean for a term is at or below it.
+    po_target_pct = Column(Numeric(5, 2), nullable=False, server_default=sa.text("50.00"))
     threshold_student_pct = Column(Numeric(5, 2), nullable=False, server_default=sa.text("50.00"))
     archived_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=sa.text("now()"))
