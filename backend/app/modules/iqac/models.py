@@ -18,6 +18,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -350,6 +351,10 @@ class CqiItem(Base):
             "effectiveness IS NULL OR effectiveness IN ('EFFECTIVE','NOT_EFFECTIVE')",
             name="chk_iqac_cqi_effectiveness",
         ),
+        CheckConstraint(
+            "check_verdict IS NULL OR check_verdict IN ('MET','IMPROVED','NOT_IMPROVED')",
+            name="chk_iqac_cqi_check_verdict",
+        ),
         {"schema": "iqac"},
     )
 
@@ -383,6 +388,15 @@ class CqiItem(Base):
     reviewed_by = Column(_UUID, ForeignKey("iam.users.id", ondelete="SET NULL"), nullable=True)
     reviewed_at = Column(DateTime(timezone=True), nullable=True)
     closed_at = Column(DateTime(timezone=True), nullable=True)
+    # Automatic effectiveness check (items about a PO gap): the program's attainment of
+    # that PO in the latest later term with results. Advisory; the IQAC still reviews.
+    check_term_id = Column(
+        _UUID, ForeignKey("curriculum.academic_terms.id", ondelete="SET NULL"), nullable=True
+    )
+    check_attainment_pct = Column(Numeric(5, 2), nullable=True)
+    check_target_pct = Column(Numeric(5, 2), nullable=True)
+    check_verdict = Column(String(20), nullable=True)
+    checked_at = Column(DateTime(timezone=True), nullable=True)
     created_by = Column(_UUID, ForeignKey("iam.users.id", ondelete="SET NULL"), nullable=True)
     created_at = _created()
     updated_at = _updated()
@@ -423,3 +437,87 @@ class CqiItemEvidence(Base):
     )
     attached_by = Column(_UUID, ForeignKey("iam.users.id", ondelete="SET NULL"), nullable=True)
     created_at = _created()
+
+
+# ── Stakeholder surveys ──────────────────────────────────────────────────────
+
+SURVEY_AUDIENCES = ("STUDENT", "ALUMNI", "EMPLOYER", "FACULTY", "PARENT", "OTHER")
+SURVEY_STATUSES = ("DRAFT", "OPEN", "CLOSED")
+QUESTION_KINDS = ("RATING", "CHOICE", "TEXT")
+
+
+class Survey(Base):
+    """An anonymous survey answered through a public link (and its QR code)."""
+
+    __tablename__ = "surveys"
+    __table_args__ = (
+        CheckConstraint("status IN ('DRAFT','OPEN','CLOSED')", name="chk_iqac_survey_status"),
+        CheckConstraint(
+            "audience IN ('STUDENT','ALUMNI','EMPLOYER','FACULTY','PARENT','OTHER')",
+            name="chk_iqac_survey_audience",
+        ),
+        {"schema": "iqac"},
+    )
+
+    id = _id()
+    organization_id = _org()
+    title = Column(String(200), nullable=False)
+    description = Column(Text, nullable=True)
+    audience = Column(String(20), nullable=False)
+    academic_year = Column(String(20), nullable=False)
+    department_id = Column(
+        _UUID, ForeignKey("org.departments.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    status = Column(String(20), nullable=False, server_default="DRAFT")
+    # The public link: /survey/<token>. Unguessable; replaced only by recreating the survey.
+    public_token = Column(String(40), nullable=False, unique=True)
+    closes_on = Column(Date, nullable=True)
+    opened_at = Column(DateTime(timezone=True), nullable=True)
+    closed_at = Column(DateTime(timezone=True), nullable=True)
+    results_document_id = Column(
+        _UUID, ForeignKey("iqac.evidence_documents.id", ondelete="SET NULL"), nullable=True
+    )
+    created_by = Column(_UUID, ForeignKey("iam.users.id", ondelete="SET NULL"), nullable=True)
+    created_at = _created()
+    updated_at = _updated()
+
+
+class SurveyQuestion(Base):
+    __tablename__ = "survey_questions"
+    __table_args__ = (
+        CheckConstraint("kind IN ('RATING','CHOICE','TEXT')", name="chk_iqac_question_kind"),
+        {"schema": "iqac"},
+    )
+
+    id = _id()
+    organization_id = _org()
+    survey_id = Column(
+        _UUID, ForeignKey("iqac.surveys.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    order_index = Column(Integer, nullable=False)
+    text = Column(String(500), nullable=False)
+    kind = Column(String(20), nullable=False)
+    # CHOICE: the options, in order.
+    options = Column(JSONB, nullable=False, server_default=sa.text("'[]'::jsonb"))
+    required = Column(sa.Boolean, nullable=False, server_default=sa.true())
+
+
+class SurveyResponse(Base):
+    """One anonymous submission: no account, no name, no IP address is kept."""
+
+    __tablename__ = "survey_responses"
+    __table_args__ = (
+        UniqueConstraint("survey_id", "client_token", name="uq_iqac_survey_response_client"),
+        {"schema": "iqac"},
+    )
+
+    id = _id()
+    organization_id = _org()
+    survey_id = Column(
+        _UUID, ForeignKey("iqac.surveys.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    # {question id: 1-5 | option text | free text}
+    answers = Column(JSONB, nullable=False)
+    # Random per-browser value so one device answers once; carries no identity.
+    client_token = Column(String(64), nullable=True)
+    submitted_at = _created()

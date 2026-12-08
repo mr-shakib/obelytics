@@ -32,6 +32,7 @@ MANAGE = "iqac.framework.manage"
 PLAN_MANAGE = "iqac.plan.manage"
 PLAN_APPROVE = "iqac.plan.approve"
 CQI_MANAGE = "iqac.cqi.manage"
+SURVEY_MANAGE = "iqac.survey.manage"
 
 
 @dataclass(frozen=True)
@@ -49,6 +50,8 @@ class IqacAccess:
     can_approve_plan: bool = False
     # CQI register and meetings: raise, review and close items; run meetings.
     can_manage_cqi: bool = False
+    # Stakeholder surveys: write, open and close them; read and file the results.
+    can_manage_surveys: bool = False
 
     def visible(self):
         """SQL filter: the documents this user may see."""
@@ -88,6 +91,7 @@ def access_for(user: User, manifest: PermissionManifestResponse) -> IqacAccess:
             user.organization_id, user.id, user.department_id,
             can_upload=True, can_review=True, can_manage_framework=True, may_self_review=True,
             can_manage_plan=True, can_approve_plan=True, can_manage_cqi=True,
+            can_manage_surveys=True,
         )
     perms = set(manifest.permissions)
     return IqacAccess(
@@ -100,4 +104,5 @@ def access_for(user: User, manifest: PermissionManifestResponse) -> IqacAccess:
         can_manage_plan=PLAN_MANAGE in perms,
         can_approve_plan=PLAN_APPROVE in perms,
         can_manage_cqi=CQI_MANAGE in perms,
+        can_manage_surveys=SURVEY_MANAGE in perms,
     )

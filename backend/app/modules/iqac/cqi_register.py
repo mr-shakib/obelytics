@@ -22,6 +22,7 @@ from app.modules.audit.writer import write_audit_log
 from app.modules.cqi.models import POAttainmentGap
 from app.modules.curriculum.models import AcademicTerm
 from app.modules.iqac.access import IqacAccess
+from app.modules.iqac.effectiveness import check_item
 from app.modules.iqac.exceptions import ConflictError, ForbiddenError, InvalidError, NotFoundError
 from app.modules.iqac.models import (
     CqiItem,
@@ -36,6 +37,7 @@ from app.modules.iqac.models import (
 from app.modules.iqac.pdf import text_pdf
 from app.modules.iqac.schemas import (
     ActivityDocument,
+    AttainmentCheck,
     Attendee,
     CqiCounts,
     CqiItemCreate,
@@ -276,6 +278,7 @@ class CqiRegisterService:
         item.updated_at = datetime.now(UTC)
         self._log(access, item, "IQAC_CQI_PLANNED", before=before, after="PLANNED",
                   extra={"cycle": item.cycle, "due_date": item.due_date.isoformat()})
+        await check_item(self.session, item)
         await self.session.commit()
         return await self.item_detail(access, item.id)
 
@@ -294,6 +297,7 @@ class CqiRegisterService:
         item.updated_at = datetime.now(UTC)
         self._log(access, item, "IQAC_CQI_IMPLEMENTED", before="PLANNED", after="IMPLEMENTED",
                   extra={"note": item.implementation_note} if item.implementation_note else None)
+        await check_item(self.session, item)
         await self.session.commit()
         return await self.item_detail(access, item.id)
 
@@ -492,6 +496,10 @@ class CqiRegisterService:
             select(Meeting.id, Meeting.title).where(Meeting.id.in_(meeting_ids))
         )).all()) if meeting_ids else {}
         gaps = await self._gap_refs({i.po_gap_id for i in items})
+        check_terms = {i.check_term_id for i in items if i.check_term_id}
+        term_names = dict((await self.session.execute(
+            select(AcademicTerm.id, AcademicTerm.name).where(AcademicTerm.id.in_(check_terms))
+        )).all()) if check_terms else {}
         names = await self._wp._names(
             {i.owner_user_id for i in items} | {i.reviewed_by for i in items}
         )
@@ -500,6 +508,14 @@ class CqiRegisterService:
             CqiItemResponse(
                 id=i.id, number=i.number, ref=ref(i.number), title=i.title,
                 description=i.description, source=i.source, po_gap=gaps.get(i.po_gap_id),
+                attainment_check=AttainmentCheck(
+                    term_name=term_names.get(i.check_term_id),
+                    attainment_pct=float(i.check_attainment_pct),
+                    target_pct=float(i.check_target_pct),
+                    baseline_pct=gaps[i.po_gap_id].attainment_pct
+                    if i.po_gap_id in gaps else None,
+                    verdict=i.check_verdict, checked_at=i.checked_at,
+                ) if i.check_verdict and i.checked_at else None,
                 meeting_id=i.meeting_id, meeting_title=meetings.get(i.meeting_id),
                 department_id=i.department_id, department_name=departments.get(i.department_id),
                 owner_user_id=i.owner_user_id, owner_name=names.get(i.owner_user_id),

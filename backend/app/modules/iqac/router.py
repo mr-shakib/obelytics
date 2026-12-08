@@ -3,7 +3,18 @@ from datetime import date
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,12 +28,15 @@ from app.modules.iqac.access import (
     PLAN_APPROVE,
     PLAN_MANAGE,
     READ,
+    SURVEY_MANAGE,
     UPLOAD,
     VERIFY,
     IqacAccess,
     access_for,
 )
 from app.modules.iqac.cqi_register import CqiRegisterService, MeetingService
+from app.modules.iqac.dashboard import DashboardService, academic_year_of
+from app.modules.iqac.effectiveness import check_organization
 from app.modules.iqac.exceptions import IqacError
 from app.modules.iqac.models import QualityCriterion
 from app.modules.iqac.schemas import (
@@ -33,6 +47,7 @@ from app.modules.iqac.schemas import (
     ActivityProgress,
     ActivityResponse,
     ActivityUpdate,
+    AnnualReportFile,
     CqiCounts,
     CqiDrop,
     CqiEvidenceUpdate,
@@ -59,6 +74,7 @@ from app.modules.iqac.schemas import (
     FrameworkSummary,
     FrameworkUpdate,
     GapCandidate,
+    IqacDashboard,
     IqacMe,
     MeetingCreate,
     MeetingDetail,
@@ -70,19 +86,29 @@ from app.modules.iqac.schemas import (
     PlanDetail,
     PlanSummary,
     PlanUpdate,
+    PublicSubmission,
+    PublicSurvey,
     StandardCreate,
     StandardUpdate,
     SuggestFromGaps,
     SuggestResult,
+    SurveyCreate,
+    SurveyDetail,
+    SurveyFile,
+    SurveyResults,
+    SurveySummary,
+    SurveyTemplate,
+    SurveyUpdate,
 )
 from app.modules.iqac.service import MAX_FILE_BYTES, IqacService
+from app.modules.iqac.surveys import SurveyService
 from app.modules.iqac.workplan import WorkPlanService
 
 router = APIRouter(prefix="/iqac", tags=["IQAC"])
 
 # Anyone who works with IQAC evidence may read it; the gate for reading is any IQAC code.
 _read_gate = require_any_permission(
-    READ, UPLOAD, VERIFY, MANAGE, PLAN_MANAGE, PLAN_APPROVE, CQI_MANAGE
+    READ, UPLOAD, VERIFY, MANAGE, PLAN_MANAGE, PLAN_APPROVE, CQI_MANAGE, SURVEY_MANAGE
 )
 _manage_gate = require_permission(MANAGE)
 
@@ -142,7 +168,7 @@ async def iqac_me(access: _Reader):
         can_upload=access.can_upload, can_review=access.can_review,
         can_manage_framework=access.can_manage_framework, department_id=access.department_id,
         can_manage_plan=access.can_manage_plan, can_approve_plan=access.can_approve_plan,
-        can_manage_cqi=access.can_manage_cqi,
+        can_manage_cqi=access.can_manage_cqi, can_manage_surveys=access.can_manage_surveys,
     )
 
 
@@ -559,3 +585,118 @@ async def finalize_meeting(meeting_id: UUID, data: MeetingFinalize, access: _Rea
     return await _call(MeetingService(db).finalize(
         access, meeting_id, data.file_as_evidence, data.criterion_ids
     ))
+
+
+# ── Dashboard and annual report ───────────────────────────────────────────────
+
+@router.get("/dashboard", response_model=IqacDashboard)
+async def iqac_dashboard(access: _Reader, db: _Db):
+    """The quality score, readiness by standard and what needs attention."""
+    return await DashboardService(db).dashboard(access)
+
+
+@router.get("/reports/annual", response_class=Response)
+async def annual_report(
+    access: _Reader, db: _Db,
+    academic_year: Annotated[str | None, Query(pattern=ACADEMIC_YEAR_PATTERN)] = None,
+):
+    """The annual quality assurance report for an academic year, as a PDF."""
+    if not (access.can_manage_plan or access.can_manage_cqi or access.can_review):
+        raise HTTPException(status_code=403, detail="Only the IQAC writes the annual report")
+    from app.modules.iqac.dashboard import _today
+
+    year = academic_year or academic_year_of(_today())
+    _, body = await DashboardService(db).annual_report(access, year)
+    return Response(
+        content=body, media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="aqar-{year}.pdf"'},
+    )
+
+
+@router.post("/reports/annual/file", response_model=EvidenceDetail, status_code=201)
+async def file_annual_report(data: AnnualReportFile, access: _Reader, db: _Db):
+    """Generate the annual report and file it in the evidence vault."""
+    return await _call(DashboardService(db).file_annual_report(
+        access, data.academic_year, data.criterion_ids
+    ))
+
+
+@router.post("/cqi/check-attainment")
+async def check_cqi_attainment(access: _Reader, db: _Db):
+    """Compare every gap-linked register item with the latest PO attainment now."""
+    if not access.can_manage_cqi:
+        raise HTTPException(status_code=403, detail="Only the IQAC can do this")
+    changed = await check_organization(db, access.org_id)
+    await db.commit()
+    return {"changed": changed}
+
+
+# ── Surveys ───────────────────────────────────────────────────────────────────
+
+@router.get("/survey-templates", response_model=list[SurveyTemplate])
+async def survey_templates(access: _Reader, db: _Db):
+    return SurveyService(db).templates()
+
+
+@router.get("/surveys", response_model=list[SurveySummary])
+async def list_surveys(access: _Reader, db: _Db):
+    return await SurveyService(db).list_surveys(access)
+
+
+@router.post("/surveys", response_model=SurveyDetail, status_code=201)
+async def create_survey(data: SurveyCreate, access: _Reader, db: _Db):
+    return await _call(SurveyService(db).create(access, data))
+
+
+@router.get("/surveys/{survey_id}", response_model=SurveyDetail)
+async def get_survey(survey_id: UUID, access: _Reader, db: _Db):
+    return await _call(SurveyService(db).detail(access, survey_id))
+
+
+@router.patch("/surveys/{survey_id}", response_model=SurveyDetail)
+async def update_survey(survey_id: UUID, data: SurveyUpdate, access: _Reader, db: _Db):
+    return await _call(SurveyService(db).update(access, survey_id, data))
+
+
+@router.delete("/surveys/{survey_id}", status_code=204)
+async def delete_survey(survey_id: UUID, access: _Reader, db: _Db):
+    await _call(SurveyService(db).delete(access, survey_id))
+
+
+@router.post("/surveys/{survey_id}/open", response_model=SurveyDetail)
+async def open_survey(survey_id: UUID, access: _Reader, db: _Db):
+    return await _call(SurveyService(db).open(access, survey_id))
+
+
+@router.post("/surveys/{survey_id}/close", response_model=SurveyDetail)
+async def close_survey(survey_id: UUID, access: _Reader, db: _Db):
+    return await _call(SurveyService(db).close(access, survey_id))
+
+
+@router.get("/surveys/{survey_id}/results", response_model=SurveyResults)
+async def survey_results(survey_id: UUID, access: _Reader, db: _Db):
+    return await _call(SurveyService(db).results(access, survey_id))
+
+
+@router.post("/surveys/{survey_id}/file", response_model=EvidenceDetail, status_code=201)
+async def file_survey_results(survey_id: UUID, data: SurveyFile, access: _Reader, db: _Db):
+    """File the results in the evidence vault as a PDF."""
+    return await _call(SurveyService(db).file_results(access, survey_id, data.criterion_ids))
+
+
+# Answered by anyone with the link: no login. Nothing identifying is stored.
+public_router = APIRouter(prefix="/public/surveys", tags=["IQAC public surveys"])
+
+
+@public_router.get("/{token}", response_model=PublicSurvey)
+async def public_survey(token: str, db: _Db):
+    return await _call(SurveyService(db).public(token[:40]))
+
+
+@public_router.post("/{token}/responses", status_code=201)
+async def submit_survey(token: str, data: PublicSubmission, request: Request, db: _Db):
+    address = request.headers.get("x-real-ip") or (
+        request.client.host if request.client else None
+    )
+    await _call(SurveyService(db).submit(token[:40], data, address))
+    return {"ok": True}

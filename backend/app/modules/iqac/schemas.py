@@ -239,6 +239,7 @@ class IqacMe(BaseModel):
     can_manage_plan: bool = False
     can_approve_plan: bool = False
     can_manage_cqi: bool = False
+    can_manage_surveys: bool = False
     department_id: UUID | None
     document_types: list[str] = list(DOCUMENT_TYPES)
 
@@ -438,6 +439,17 @@ class PoGapRef(BaseModel):
     status: str
 
 
+class AttainmentCheck(BaseModel):
+    """The program's attainment of the gap's PO in the latest later term (advisory)."""
+
+    term_name: str | None
+    attainment_pct: float
+    target_pct: float
+    baseline_pct: float | None
+    verdict: Literal["MET", "IMPROVED", "NOT_IMPROVED"]
+    checked_at: datetime
+
+
 class CqiItemResponse(BaseModel):
     id: UUID
     number: int
@@ -446,6 +458,7 @@ class CqiItemResponse(BaseModel):
     description: str | None
     source: CqiSource
     po_gap: PoGapRef | None
+    attainment_check: AttainmentCheck | None = None
     meeting_id: UUID | None
     meeting_title: str | None
     department_id: UUID | None
@@ -548,3 +561,192 @@ class MeetingDetail(MeetingSummary):
     finalized_at: datetime | None
     decision_items: list[CqiItemResponse]
     can_manage: bool
+
+
+# ── Dashboard and annual report ──────────────────────────────────────────────
+
+class ScoreComponent(BaseModel):
+    key: str
+    label: str
+    # 0-100, or None when there is nothing to measure yet (left out of the score).
+    value: float | None
+    weight: int
+    detail: str
+
+
+class QualityScore(BaseModel):
+    """An internal indicator from the IQAC's own records, not a BAC rating."""
+
+    value: float | None
+    components: list[ScoreComponent]
+
+
+class StandardReadiness(BaseModel):
+    code: str
+    title: str
+    met: int
+    total: int
+
+
+class AttentionItem(BaseModel):
+    kind: str
+    severity: Literal["high", "medium", "low"]
+    title: str
+    detail: str | None = None
+    href: str
+
+
+class DepartmentQuality(BaseModel):
+    id: UUID
+    name: str
+    verified_documents: int
+    pending_documents: int
+    open_activities: int
+    overdue_activities: int
+    open_cqi: int
+    overdue_cqi: int
+
+
+class MeetingRef(BaseModel):
+    id: UUID
+    title: str
+    held_on: date
+    status: str
+
+
+class IqacDashboard(BaseModel):
+    academic_year: str
+    score: QualityScore
+    framework: FrameworkSummary | None
+    standards: list[StandardReadiness]
+    evidence: EvidenceCounts
+    plan: PlanSummary | None
+    cqi: CqiCounts
+    last_meeting: MeetingRef | None
+    next_meeting: MeetingRef | None
+    meetings_this_year: int
+    attention: list[AttentionItem]
+    departments: list[DepartmentQuality]
+
+
+class AnnualReportFile(BaseModel):
+    academic_year: str = Field(pattern=ACADEMIC_YEAR_PATTERN)
+    criterion_ids: list[UUID] = Field(default_factory=list, max_length=20)
+
+
+# ── Stakeholder surveys ──────────────────────────────────────────────────────
+
+SurveyAudience = Literal["STUDENT", "ALUMNI", "EMPLOYER", "FACULTY", "PARENT", "OTHER"]
+SurveyStatus = Literal["DRAFT", "OPEN", "CLOSED"]
+QuestionKind = Literal["RATING", "CHOICE", "TEXT"]
+
+
+class QuestionInput(BaseModel):
+    text: str = Field(min_length=1, max_length=500)
+    kind: QuestionKind = "RATING"
+    options: list[str] = Field(default_factory=list, max_length=12)
+    required: bool = True
+
+
+class SurveyCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
+    audience: SurveyAudience
+    academic_year: str = Field(pattern=ACADEMIC_YEAR_PATTERN)
+    department_id: UUID | None = None
+    closes_on: date | None = None
+    # Start from one of the built-in question sets, or give the questions.
+    template: str | None = None
+    questions: list[QuestionInput] = Field(default_factory=list, max_length=40)
+
+
+class SurveyUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
+    audience: SurveyAudience | None = None
+    department_id: UUID | None = None
+    closes_on: date | None = None
+    # Replaces every question; only while the survey is a draft.
+    questions: list[QuestionInput] | None = Field(default=None, max_length=40)
+
+
+class SurveyTemplate(BaseModel):
+    key: str
+    title: str
+    audience: SurveyAudience
+    description: str
+    questions: list[QuestionInput]
+
+
+class QuestionResponse(QuestionInput):
+    id: UUID
+    order_index: int
+
+
+class SurveySummary(BaseModel):
+    id: UUID
+    title: str
+    description: str | None
+    audience: SurveyAudience
+    academic_year: str
+    department_id: UUID | None
+    department_name: str | None
+    status: SurveyStatus
+    public_token: str
+    closes_on: date | None
+    opened_at: datetime | None
+    closed_at: datetime | None
+    responses: int
+    # Mean of the rating questions, 1-5, once anyone has answered.
+    mean_rating: float | None
+    results_document_id: UUID | None
+    created_at: datetime
+
+
+class SurveyDetail(SurveySummary):
+    questions: list[QuestionResponse]
+    can_manage: bool
+
+
+class QuestionResult(BaseModel):
+    id: UUID
+    text: str
+    kind: QuestionKind
+    answered: int
+    mean: float | None = None
+    # RATING: counts for 1..5; CHOICE: counts per option, in order.
+    distribution: list[int] = Field(default_factory=list)
+    options: list[str] = Field(default_factory=list)
+    comments: list[str] = Field(default_factory=list)
+
+
+class SurveyResults(BaseModel):
+    survey: SurveySummary
+    questions: list[QuestionResult]
+    by_day: list[tuple[date, int]]
+
+
+class SurveyFile(BaseModel):
+    criterion_ids: list[UUID] = Field(default_factory=list, max_length=20)
+
+
+class PublicQuestion(BaseModel):
+    id: UUID
+    text: str
+    kind: QuestionKind
+    options: list[str]
+    required: bool
+
+
+class PublicSurvey(BaseModel):
+    title: str
+    description: str | None
+    organization: str
+    audience: SurveyAudience
+    open: bool
+    questions: list[PublicQuestion]
+
+
+class PublicSubmission(BaseModel):
+    answers: dict[UUID, int | str] = Field(max_length=40)
+    client_token: str | None = Field(default=None, min_length=8, max_length=64)

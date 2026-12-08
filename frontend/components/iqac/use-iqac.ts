@@ -22,6 +22,11 @@ export const iqacKeys = {
   cqiItem: (id: string) => ["iqac", "cqi-item", id] as const,
   gapCandidates: ["iqac", "gap-candidates"] as const,
   meetings: ["iqac", "meetings"] as const,
+  dashboard: ["iqac", "dashboard"] as const,
+  surveys: ["iqac", "surveys"] as const,
+  survey: (id: string) => ["iqac", "survey", id] as const,
+  surveyResults: (id: string) => ["iqac", "survey-results", id] as const,
+  surveyTemplates: ["iqac", "survey-templates"] as const,
   meeting: (id: string) => ["iqac", "meeting", id] as const,
 }
 

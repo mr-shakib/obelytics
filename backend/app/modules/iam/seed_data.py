@@ -105,6 +105,7 @@ ALL_PERMISSIONS: list[dict] = [
     {"code": "iqac.plan.manage",              "module": "iqac",         "description": "Write the IQAC work plan: plans, activities, owners and due dates"},
     {"code": "iqac.plan.approve",             "module": "iqac",         "description": "Approve and close the IQAC work plan"},
     {"code": "iqac.cqi.manage",               "module": "iqac",         "description": "Run the IQAC's CQI register and meetings: raise, review and close improvement items"},
+    {"code": "iqac.survey.manage",            "module": "iqac",         "description": "Run stakeholder surveys: write them, open them to respondents, read and file the results"},
     # ── Student self-service ──────────────────────────────────────────────────
     {"code": "student.profile.read.own",      "module": "iam",          "description": "View own student profile"},
     {"code": "student.curriculum.read.own",   "module": "curriculum",   "description": "View own enrolled curriculum"},
@@ -146,6 +147,7 @@ ROLES: list[dict] = [
             if p["code"] not in (
                 "iqac.evidence.verify", "iqac.framework.manage",
                 "iqac.plan.manage", "iqac.plan.approve", "iqac.cqi.manage",
+                "iqac.survey.manage",
             )
         ],
     },
@@ -233,7 +235,7 @@ ROLES: list[dict] = [
         "description": "Leads the IQAC: quality frameworks, evidence review, the institution's quality status",
         "permissions": [
             "iqac.read", "iqac.evidence.upload", "iqac.evidence.verify", "iqac.framework.manage",
-            "iqac.plan.manage", "iqac.plan.approve", "iqac.cqi.manage",
+            "iqac.plan.manage", "iqac.plan.approve", "iqac.cqi.manage", "iqac.survey.manage",
             "notification.read.own",
         ],
     },
@@ -242,7 +244,7 @@ ROLES: list[dict] = [
         "description": "Runs the IQAC's daily work: collects and verifies evidence from every department",
         "permissions": [
             "iqac.read", "iqac.evidence.upload", "iqac.evidence.verify", "iqac.plan.manage",
-            "iqac.cqi.manage",
+            "iqac.cqi.manage", "iqac.survey.manage",
             "notification.read.own",
         ],
     },

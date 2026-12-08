@@ -51,6 +51,10 @@ class CQIGapDetector:
         await self._sync_po_gaps(
             org_id, curriculum.program_id, offering.academic_term_id
         )
+        # Register items raised from this program's PO gaps: compare with later terms.
+        from app.modules.iqac.effectiveness import check_program
+
+        await check_program(self._session, org_id, curriculum.program_id)
 
     # ── CO gaps (scoped to the section offering) ──────────────────────────────
 

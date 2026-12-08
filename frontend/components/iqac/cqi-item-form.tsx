@@ -30,6 +30,8 @@ interface Props {
   gap?: PoGapRef
   /** Recording a meeting decision. */
   decision?: boolean
+  /** Starting values, e.g. from a survey question that scored low. */
+  preset?: { title: string; description?: string; source: CqiSource }
   saving: boolean
   onSave: (input: CqiItemInput) => void
 }
@@ -39,17 +41,17 @@ export function gapTitle(gap: PoGapRef) {
 }
 
 /** What needs improving, who owns it and which criteria it touches. */
-export function CqiItemFormDialog({ open, onOpenChange, item, gap, decision, saving, onSave }: Props) {
+export function CqiItemFormDialog({ open, onOpenChange, item, gap, decision, preset, saving, onSave }: Props) {
   const { data: departments = [] } = useIqacDepartments()
   const { data: people = [] } = useQuery({ queryKey: iqacKeys.people, queryFn: iqacApi.people, enabled: open })
   const { frameworks } = useAllFrameworkDetails()
 
-  const [title, setTitle] = useState(item?.title ?? (gap ? gapTitle(gap) : ""))
+  const [title, setTitle] = useState(item?.title ?? (gap ? gapTitle(gap) : preset?.title ?? ""))
   const [description, setDescription] = useState(
     item?.description
-      ?? (gap ? `Attainment ${gap.attainment_pct}% against a target of ${gap.threshold_pct}%.` : ""),
+      ?? (gap ? `Attainment ${gap.attainment_pct}% against a target of ${gap.threshold_pct}%.` : preset?.description ?? ""),
   )
-  const [source, setSource] = useState<CqiSource>(item?.source ?? "AUDIT")
+  const [source, setSource] = useState<CqiSource>(item?.source ?? preset?.source ?? "AUDIT")
   const [departmentId, setDepartmentId] = useState(item?.department_id ?? NONE)
   const [ownerId, setOwnerId] = useState(item?.owner_user_id ?? NONE)
   const [dueDate, setDueDate] = useState(item?.due_date ?? "")

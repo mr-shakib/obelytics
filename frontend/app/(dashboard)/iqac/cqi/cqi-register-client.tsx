@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { AlertCircle, Plus, TrendingDown } from "lucide-react"
+import { AlertCircle, Loader2, Plus, ScanSearch, TrendingDown } from "lucide-react"
 import { toast } from "sonner"
 import { PageHeader } from "@/components/shared/page-header"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -142,6 +142,14 @@ export function CqiRegisterClient() {
     },
   })
 
+  const check = useMutation({
+    mutationFn: iqacApi.checkAttainment,
+    onSuccess: (r) => {
+      toast.success(r.changed ? `${r.changed} item${r.changed === 1 ? "" : "s"} updated from the latest attainment` : "No new attainment to compare with")
+      qc.invalidateQueries({ queryKey: iqacKeys.all })
+    },
+  })
+
   const filtered = !!status || !!source || departmentId !== ALL || mine || overdue
 
   return (
@@ -151,6 +159,10 @@ export function CqiRegisterClient() {
         description="Every improvement the institution commits to: the root cause, the action, the evidence it was done, and whether it worked."
         actions={me?.can_manage_cqi ? (
           <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="outline" onClick={() => check.mutate()} disabled={check.isPending}
+              title="Compare items raised from attainment gaps with the latest published PO attainment">
+              {check.isPending ? <Loader2 className="animate-spin" /> : <ScanSearch />} Check attainment
+            </Button>
             <GapsDialog onChoose={setGap} />
             <Button size="sm" onClick={() => setRaising(true)}><Plus /> Raise item</Button>
           </div>

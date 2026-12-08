@@ -13,13 +13,15 @@ the audit trail are what a real upload would leave: most verified, some waiting 
 review, two rejected with a reason, one expired and one about to expire. It also writes
 this year's approved work plan, two IQAC committee meetings (one held, its minutes filed
 as evidence; one upcoming) and a CQI register with items at every stage, including one
-whose first action was reviewed as not effective.
+whose first action was reviewed as not effective. Finally it adds three stakeholder
+surveys: a student survey open with synthetic answers (library e-resources rated low, as
+CQI-005 records), an employer survey closed with its results filed, and an alumni draft.
 
 The PDFs are generated here and say they are synthetic; they are stored in Cloudinary
 (folder "iqac"), unless --no-upload is given, in which case nothing leaves the machine
 and the documents can't be opened. Evidence is only seeded into an organization that
 has none yet, the work plan only if there is none for 2026-2027, and the meetings and
-register only if the organization has no meetings yet. Only runs on an
+register only if the organization has no meetings yet, the surveys only if it has none. Only runs on an
 organization flagged is_demo: it never touches real data.
 """
 
@@ -52,6 +54,8 @@ from app.modules.iqac.models import (
     QualityCriterion,
     QualityFramework,
     QualityStandard,
+    Survey,
+    SurveyResponse,
     WorkPlan,
 )
 from app.modules.iqac.pdf import text_pdf
@@ -61,8 +65,10 @@ from app.modules.iqac.schemas import (
     MeetingCreate,
     MeetingUpdate,
     PlanCreate,
+    SurveyCreate,
 )
 from app.modules.iqac.service import IqacService, install_bac_framework
+from app.modules.iqac.surveys import SurveyService
 from app.modules.iqac.workplan import WorkPlanService
 from app.modules.org.models import Department, Organization
 
@@ -237,7 +243,8 @@ async def _department(db: AsyncSession, org_id: UUID, name: str, short: str) -> 
 def _access(user: User, org_id: UUID, review: bool) -> IqacAccess:
     return IqacAccess(org_id, user.id, user.department_id, can_upload=True, can_review=review,
                       can_manage_framework=review, can_manage_plan=review,
-                      can_approve_plan=review, can_manage_cqi=review)
+                      can_approve_plan=review, can_manage_cqi=review,
+                      can_manage_surveys=review)
 
 
 async def seed(org_id: UUID, upload: bool) -> None:
@@ -310,6 +317,7 @@ async def seed(org_id: UUID, upload: bool) -> None:
                   "EEE": focal["EEE"]}
         await _seed_plan(db, org_id, departments, people, criteria, fw.id)
         await _seed_register(db, org_id, departments, people, criteria)
+        await _seed_surveys(db, org_id, people, criteria)
 
         summary = await IqacService(db).framework_detail(
             _access(director, org_id, review=True), fw.id
@@ -580,6 +588,80 @@ async def _seed_register(db, org_id, departments, people, criteria) -> None:
         agenda=MEETING_TWO["agenda"], attendee_user_ids=members,
     ))
     print(f"  meetings: one held (minutes filed as evidence), one on {MEETING_TWO['held_on']}")
+
+
+# ── Surveys ───────────────────────────────────────────────────────────────────
+
+# Per template: (responses, mean rating per rating question in order, choice weights).
+SURVEYS = (
+    ("student", "Student satisfaction survey 2026-2027", "OPEN", 64,
+     (4.1, 3.8, 3.6, 3.2, 3.9, 2.9, 3.4, 3.1, 3.7), (0.68, 0.12, 0.20)),
+    ("employer", "Employer feedback survey 2026", "CLOSED", 18,
+     (3.9, 3.6, 3.3, 4.0, 4.2, 3.9), (0.83, 0.06, 0.11)),
+    ("alumni", "Alumni survey 2026-2027", "DRAFT", 0, (), ()),
+)
+COMMENTS = (
+    "More e-books and journal access from home, please.",
+    "Lab computers need updating.",
+    "Feedback on assignments comes too late to help.",
+    "Wi-Fi in the library is very slow.",
+    "Advisors are helpful but hard to find in exam weeks.",
+    "More industry visits and guest lectures.",
+    "Graduates need more practice presenting their work.",
+    "Good technical grounding; teamwork could be stronger.",
+)
+
+
+def _rating(rng, mean: float) -> int:
+    """A 1-5 rating whose average over many draws is close to mean."""
+    value = round(rng.gauss(mean, 0.9))
+    return max(1, min(5, value))
+
+
+async def _seed_surveys(db, org_id, people, criteria) -> None:
+    import random
+
+    if await db.scalar(select(Survey.id).where(Survey.organization_id == org_id).limit(1)):
+        print("  surveys already present; not adding them again")
+        return
+    rng = random.Random(2026)
+    officer = _access(people["officer"], org_id, review=True)
+    service = SurveyService(db)
+    for key, title, status, count, means, weights in SURVEYS:
+        template = next(t for t in service.templates() if t.key == key)
+        survey = await service.create(officer, SurveyCreate(
+            title=title, audience=template.audience, academic_year=PLAN_YEAR,
+            template=key, description=template.description,
+        ))
+        if status == "DRAFT":
+            print(f"  survey     {title} (draft)")
+            continue
+        await service.open(officer, survey.id)
+        ratings = iter(means)
+        plan = []
+        for q in survey.questions:
+            if q.kind == "RATING":
+                plan.append((q, next(ratings)))
+            else:
+                plan.append((q, None))
+        for _ in range(count):
+            answers = {}
+            for q, mean in plan:
+                if q.kind == "RATING":
+                    answers[str(q.id)] = _rating(rng, mean)
+                elif q.kind == "CHOICE":
+                    w = list(weights) + [0.0] * (len(q.options) - len(weights))
+                    answers[str(q.id)] = rng.choices(q.options, weights=w[:len(q.options)]
+                                                     if any(w) else None)[0]
+                elif rng.random() < 0.3:
+                    answers[str(q.id)] = rng.choice(COMMENTS)
+            db.add(SurveyResponse(organization_id=org_id, survey_id=survey.id,
+                                  answers=answers, client_token=f"demo-{rng.getrandbits(64):x}"))
+        await db.commit()
+        if status == "CLOSED":
+            await service.close(officer, survey.id)
+            await service.file_results(officer, survey.id, [criteria["10-2"].id])
+        print(f"  survey     {title}: {count} responses, {status.lower()}")
 
 
 def main() -> None:

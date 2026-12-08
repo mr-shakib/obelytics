@@ -15,7 +15,9 @@ import { CQI_STATUS_META, CqiStatusBadge, EvidenceStatusBadge, formatDate } from
 import { CqiItemFormDialog } from "@/components/iqac/cqi-item-form"
 import { EvidenceUploadDialog } from "@/components/iqac/evidence-upload-dialog"
 import { iqacKeys } from "@/components/iqac/use-iqac"
-import { CQI_SOURCE_LABELS, iqacApi, type CqiItemDetail, type CqiItemInput, type CqiStatus } from "@/lib/api/iqac"
+import {
+  CQI_SOURCE_LABELS, iqacApi, type AttainmentCheck, type CqiItemDetail, type CqiItemInput, type CqiStatus,
+} from "@/lib/api/iqac"
 import { cn } from "@/lib/utils"
 
 const ACTIONS: Record<string, string> = {
@@ -27,6 +29,29 @@ const ACTIONS: Record<string, string> = {
   IQAC_CQI_EFFECTIVE: "Reviewed: effective",
   IQAC_CQI_NOT_EFFECTIVE: "Reviewed: not effective",
   IQAC_CQI_DROPPED: "Dropped",
+  IQAC_CQI_ATTAINMENT_CHECK: "Attainment checked automatically",
+}
+
+const VERDICT: Record<AttainmentCheck["verdict"], { label: string; className: string }> = {
+  MET: { label: "Now above the target", className: "border-emerald-200 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/30" },
+  IMPROVED: { label: "Improved, still below the target", className: "border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30" },
+  NOT_IMPROVED: { label: "Not improved", className: "border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950/30" },
+}
+
+function AttainmentCheckCard({ check, po }: { check: AttainmentCheck; po: string }) {
+  const meta = VERDICT[check.verdict]
+  return (
+    <div className={cn("space-y-1 rounded-lg border p-3 text-sm", meta.className)}>
+      <p className="font-medium">Attainment check: {meta.label}</p>
+      <p className="tabular-nums">
+        {po} {check.baseline_pct != null ? `${check.baseline_pct}% → ` : ""}{check.attainment_pct}%
+        {check.term_name ? ` in ${check.term_name}` : ""}, target {check.target_pct}%
+      </p>
+      <p className="text-xs text-muted-foreground">
+        Checked automatically when results were published. Advisory: the IQAC decides whether the action worked.
+      </p>
+    </div>
+  )
 }
 
 function historyLine(h: CqiItemDetail["history"][number]) {
@@ -36,6 +61,9 @@ function historyLine(h: CqiItemDetail["history"][number]) {
     return added.length ? `attached ${added.join(", ")}` : null
   }
   if (h.action === "IQAC_CQI_RAISED" && d.meeting) return `at ${d.meeting as string}`
+  if (h.action === "IQAC_CQI_ATTAINMENT_CHECK") {
+    return `${d.term as string}: ${d.attainment_pct as number}% against ${d.target_pct as number}% (${String(d.verdict).replace("_", " ").toLowerCase()})`
+  }
   if (h.action === "IQAC_CQI_PLANNED" && d.cycle && (d.cycle as number) > 1) return `cycle ${d.cycle as number}`
   return (d.note as string | undefined) ?? (d.reason as string | undefined) ?? null
 }
@@ -284,6 +312,9 @@ export function CqiItemSheet({ itemId, onClose }: Props) {
                     {item.po_gap.attainment_pct}% attained, target {item.po_gap.threshold_pct}% · gap {item.po_gap.status.toLowerCase()}
                   </p>
                 </div>
+              )}
+              {item.attainment_check && item.po_gap && (
+                <AttainmentCheckCard check={item.attainment_check} po={item.po_gap.po_code} />
               )}
               {item.meeting_id && (
                 <p className="text-sm">

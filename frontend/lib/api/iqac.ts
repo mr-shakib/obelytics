@@ -127,6 +127,7 @@ export type IqacMe = {
   can_manage_plan: boolean
   can_approve_plan: boolean
   can_manage_cqi: boolean
+  can_manage_surveys: boolean
   department_id: string | null
   document_types: string[]
 }
@@ -263,6 +264,15 @@ export type PoGapRef = {
   status: string
 }
 
+export type AttainmentCheck = {
+  term_name: string | null
+  attainment_pct: number
+  target_pct: number
+  baseline_pct: number | null
+  verdict: "MET" | "IMPROVED" | "NOT_IMPROVED"
+  checked_at: string
+}
+
 export type CqiItem = {
   id: string
   number: number
@@ -271,6 +281,7 @@ export type CqiItem = {
   description: string | null
   source: CqiSource
   po_gap: PoGapRef | null
+  attainment_check: AttainmentCheck | null
   meeting_id: string | null
   meeting_title: string | null
   department_id: string | null
@@ -382,6 +393,151 @@ export const MEETING_TYPE_LABELS: Record<MeetingType, string> = {
   SELF_ASSESSMENT: "Self-assessment committee",
   STAKEHOLDER: "Stakeholder consultation",
   OTHER: "Other",
+}
+
+// ── Dashboard and annual report ──────────────────────────────────────────────
+
+export type ScoreComponent = { key: string; label: string; value: number | null; weight: number; detail: string }
+
+export type AttentionItem = {
+  kind: string
+  severity: "high" | "medium" | "low"
+  title: string
+  detail: string | null
+  href: string
+}
+
+export type DepartmentQuality = {
+  id: string
+  name: string
+  verified_documents: number
+  pending_documents: number
+  open_activities: number
+  overdue_activities: number
+  open_cqi: number
+  overdue_cqi: number
+}
+
+export type MeetingRef = { id: string; title: string; held_on: string; status: string }
+
+export type IqacDashboard = {
+  academic_year: string
+  score: { value: number | null; components: ScoreComponent[] }
+  framework: FrameworkSummary | null
+  standards: { code: string; title: string; met: number; total: number }[]
+  evidence: EvidenceCounts
+  plan: PlanSummary | null
+  cqi: CqiCounts
+  last_meeting: MeetingRef | null
+  next_meeting: MeetingRef | null
+  meetings_this_year: number
+  attention: AttentionItem[]
+  departments: DepartmentQuality[]
+}
+
+// ── Surveys ──────────────────────────────────────────────────────────────────
+
+export type SurveyAudience = "STUDENT" | "ALUMNI" | "EMPLOYER" | "FACULTY" | "PARENT" | "OTHER"
+export type SurveyStatus = "DRAFT" | "OPEN" | "CLOSED"
+export type QuestionKind = "RATING" | "CHOICE" | "TEXT"
+
+export type QuestionInput = { text: string; kind: QuestionKind; options: string[]; required: boolean }
+export type SurveyQuestion = QuestionInput & { id: string; order_index: number }
+
+export type SurveyTemplate = {
+  key: string
+  title: string
+  audience: SurveyAudience
+  description: string
+  questions: QuestionInput[]
+}
+
+export type SurveySummary = {
+  id: string
+  title: string
+  description: string | null
+  audience: SurveyAudience
+  academic_year: string
+  department_id: string | null
+  department_name: string | null
+  status: SurveyStatus
+  public_token: string
+  closes_on: string | null
+  opened_at: string | null
+  closed_at: string | null
+  responses: number
+  mean_rating: number | null
+  results_document_id: string | null
+  created_at: string
+}
+
+export type SurveyDetail = SurveySummary & { questions: SurveyQuestion[]; can_manage: boolean }
+
+export type QuestionResult = {
+  id: string
+  text: string
+  kind: QuestionKind
+  answered: number
+  mean: number | null
+  distribution: number[]
+  options: string[]
+  comments: string[]
+}
+
+export type SurveyResults = { survey: SurveySummary; questions: QuestionResult[]; by_day: [string, number][] }
+
+export type SurveyInput = {
+  title: string
+  description?: string | null
+  audience: SurveyAudience
+  academic_year: string
+  department_id?: string | null
+  closes_on?: string | null
+  template?: string | null
+  questions?: QuestionInput[]
+}
+
+export type PublicSurvey = {
+  title: string
+  description: string | null
+  organization: string
+  audience: SurveyAudience
+  open: boolean
+  questions: (QuestionInput & { id: string })[]
+}
+
+export const AUDIENCE_LABELS: Record<SurveyAudience, string> = {
+  STUDENT: "Students",
+  ALUMNI: "Alumni",
+  EMPLOYER: "Employers",
+  FACULTY: "Faculty",
+  PARENT: "Parents and guardians",
+  OTHER: "Other stakeholders",
+}
+
+export const RATING_SCALE = ["Strongly disagree", "Disagree", "Neutral", "Agree", "Strongly agree"]
+
+export const surveyLink = (token: string) =>
+  `${typeof window === "undefined" ? "" : window.location.origin}/survey/${token}`
+
+/** The public survey: no login, so plain fetch rather than the authenticated client. */
+export const publicSurveyApi = {
+  get: async (token: string): Promise<PublicSurvey> => {
+    const response = await fetch(`${PUBLIC_API_URL}/api/v1/public/surveys/${encodeURIComponent(token)}`)
+    if (!response.ok) throw new Error(response.status === 404 ? "not-found" : "failed")
+    return response.json()
+  },
+  submit: async (token: string, answers: Record<string, number | string>, clientToken: string) => {
+    const response = await fetch(`${PUBLIC_API_URL}/api/v1/public/surveys/${encodeURIComponent(token)}/responses`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ answers, client_token: clientToken }),
+    })
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}))
+      throw new Error(typeof body.detail === "string" ? body.detail : "Your answers couldn't be sent. Try again.")
+    }
+  },
 }
 
 export const DOCUMENT_TYPE_LABELS: Record<string, string> = {
@@ -519,6 +675,35 @@ export const iqacApi = {
       file_as_evidence: fileAsEvidence,
       criterion_ids: criterionIds,
     }),
+
+  dashboard: () => json<IqacDashboard>("/dashboard"),
+  downloadAnnualReport: async (academicYear: string) => {
+    const response = await apiFetch(`${API}/reports/annual${query({ academic_year: academicYear })}`)
+    const blob = await response.blob()
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement("a")
+    a.href = url
+    a.download = `aqar-${academicYear}.pdf`
+    a.click()
+    URL.revokeObjectURL(url)
+  },
+  fileAnnualReport: (academicYear: string, criterionIds: string[]) =>
+    send<EvidenceDetail>("/reports/annual/file", "POST", { academic_year: academicYear, criterion_ids: criterionIds }),
+  checkAttainment: () => send<{ changed: number }>("/cqi/check-attainment", "POST"),
+
+  surveyTemplates: () => json<SurveyTemplate[]>("/survey-templates"),
+  surveys: () => json<SurveySummary[]>("/surveys"),
+  survey: (id: string) => json<SurveyDetail>(`/surveys/${id}`),
+  createSurvey: (body: SurveyInput) => send<SurveyDetail>("/surveys", "POST", body),
+  updateSurvey: (id: string, body: Partial<SurveyInput>) => send<SurveyDetail>(`/surveys/${id}`, "PATCH", body),
+  deleteSurvey: async (id: string) => {
+    await apiFetch(`${API}/surveys/${id}`, { method: "DELETE" })
+  },
+  openSurvey: (id: string) => send<SurveyDetail>(`/surveys/${id}/open`, "POST"),
+  closeSurvey: (id: string) => send<SurveyDetail>(`/surveys/${id}/close`, "POST"),
+  surveyResults: (id: string) => json<SurveyResults>(`/surveys/${id}/results`),
+  fileSurveyResults: (id: string, criterionIds: string[]) =>
+    send<EvidenceDetail>(`/surveys/${id}/file`, "POST", { criterion_ids: criterionIds }),
 
   download: async (id: string, versionId?: string) => {
     const link = await json<{ url: string; filename: string }>(

@@ -39,6 +39,8 @@ import {
   CalendarCheck,
   RefreshCcwDot,
   CalendarClock,
+  Gauge,
+  MessageSquareText,
 } from "lucide-react"
 import type { LucideIcon } from "lucide-react"
 import { FYDP_GUIDEBOOK_ENABLED } from "@/lib/features"
@@ -98,12 +100,15 @@ export const NAV_ITEMS: NavItem[] = [
   // { label: "Assessments", href: "/assessments", icon: ClipboardList, permission: "assessment.read", group: "Assessment" },
   // { label: "Attainment", href: "/attainment", icon: BarChart3, permission: "attainment.read", group: "Assessment" },
 
-  // Quality assurance (IQAC): standards and evidence, the work plan, the CQI register, meetings.
+  // Quality assurance (IQAC): dashboard, standards and evidence, work plan, CQI register,
+  // meetings and stakeholder surveys.
+  { label: "Quality Dashboard", href: "/iqac", icon: Gauge, permission: "iqac.read", group: "Quality" },
   { label: "Quality Standards", href: "/iqac/standards", icon: Award, permission: "iqac.read", group: "Quality" },
   { label: "Evidence Vault", href: "/iqac/evidence", icon: Archive, permission: "iqac.read", group: "Quality" },
   { label: "Work Plan", href: "/iqac/plan", icon: CalendarCheck, permission: "iqac.read", group: "Quality" },
   { label: "CQI Register", href: "/iqac/cqi", icon: RefreshCcwDot, permission: "iqac.read", group: "Quality" },
   { label: "Meetings", href: "/iqac/meetings", icon: CalendarClock, permission: "iqac.read", group: "Quality" },
+  { label: "Surveys", href: "/iqac/surveys", icon: MessageSquareText, permission: "iqac.read", group: "Quality" },
 
   // Reports & Accreditation
   { label: "Accreditation Evidence", href: "/evidence", icon: FileText, permission: "accreditation.read", group: "Reports" },
@@ -156,7 +161,8 @@ const FYDP_FOCUS_NAV_HREFS = ["/fydp", "/fydp-marks", "/notifications"]
 // IQAC staff, department QA focal persons and external reviewers who hold no academic
 // role get the quality workspace alone.
 const IQAC_FOCUS_NAV_HREFS = [
-  "/iqac/standards", "/iqac/evidence", "/iqac/plan", "/iqac/cqi", "/iqac/meetings", "/notifications",
+  "/iqac", "/iqac/standards", "/iqac/evidence", "/iqac/plan", "/iqac/cqi", "/iqac/meetings",
+  "/iqac/surveys", "/notifications",
 ]
 
 export function isIqacFocusView(permissions: string[]) {
@@ -181,7 +187,7 @@ export function isFydpFocusView(permissions: string[]) {
 /** Where a staff account lands after signing in, and where the logo leads. */
 export function getHomeHref(permissions: string[]) {
   if (isSectionTeacherView(permissions)) return "/my-sections"
-  if (isIqacFocusView(permissions)) return "/iqac/standards"
+  if (isIqacFocusView(permissions)) return "/iqac"
   if (isFydpFocusView(permissions)) {
     if (permissions.includes("fydp.marks.upload")) return "/fydp-marks"
     if (FYDP_GUIDEBOOK_ENABLED) return "/fydp"
@@ -210,7 +216,11 @@ export function getVisibleNavItems(permissions: string[]): NavItem[] {
   return NAV_ITEMS.filter((item) => canViewNavItem(item, permissions))
 }
 
+// Hubs whose sub-pages are separate menu items: active only on the hub itself.
+const EXACT_NAV_HREFS = ["/iqac"]
+
 export function isNavItemActive(item: NavItem, pathname: string) {
+  if (EXACT_NAV_HREFS.includes(item.href)) return pathname === item.href
   return item.href === "/overview"
     ? pathname === "/overview" || pathname === "/"
     : pathname === item.href || pathname.startsWith(item.href + "/")

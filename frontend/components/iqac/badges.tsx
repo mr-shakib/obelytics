@@ -1,6 +1,8 @@
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
-import type { ActivityStatus, CoverageStatus, CqiStatus, EvidenceStatus, ExpiryState, PlanStatus } from "@/lib/api/iqac"
+import type {
+  ActivityStatus, CoverageStatus, CqiStatus, EvidenceStatus, ExpiryState, PlanStatus, SurveyStatus,
+} from "@/lib/api/iqac"
 
 const GREEN = "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300"
 const AMBER = "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300"
@@ -58,6 +60,17 @@ export function CqiStatusBadge({ status, overdue, cycle }: { status: CqiStatus; 
       {overdue && <Badge variant="outline" className={cn("font-normal", RED)}>Overdue</Badge>}
     </span>
   )
+}
+
+export const SURVEY_STATUS_META: Record<SurveyStatus, { label: string; className: string }> = {
+  DRAFT: { label: "Draft", className: AMBER },
+  OPEN: { label: "Open", className: GREEN },
+  CLOSED: { label: "Closed", className: GREY },
+}
+
+export function SurveyStatusBadge({ status }: { status: SurveyStatus }) {
+  const meta = SURVEY_STATUS_META[status]
+  return <Badge variant="outline" className={cn("font-normal", meta.className)}>{meta.label}</Badge>
 }
 
 export function ActivityStatusBadge({ status, overdue }: { status: ActivityStatus; overdue?: boolean }) {
