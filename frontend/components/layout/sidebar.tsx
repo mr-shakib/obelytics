@@ -49,20 +49,29 @@ function NavItemLink({
       onClick={onNavigate}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "group relative flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-[12.5px]",
-        "transition-all duration-150 [&>svg]:size-[14px] [&>svg]:shrink-0",
+        "group relative flex h-9 items-center gap-3 rounded-lg px-2.5 text-[13.5px]",
+        "transition-colors duration-150 [&>svg]:size-[17px] [&>svg]:shrink-0",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar",
         active
-          ? "bg-sidebar-accent font-semibold text-sidebar-foreground"
-          : "font-medium text-sidebar-foreground/58 hover:bg-sidebar-accent/65 hover:text-sidebar-foreground",
+          ? "bg-sidebar-primary/10 font-semibold text-sidebar-primary"
+          : "font-medium text-sidebar-foreground/85 hover:bg-sidebar-accent hover:text-sidebar-foreground",
         className
       )}
     >
+      {active && (
+        <span
+          aria-hidden
+          className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-sidebar-primary"
+        />
+      )}
       <item.icon
+        aria-hidden
+        strokeWidth={active ? 2.25 : 2}
         className={cn(
           "transition-colors",
           active
             ? "text-sidebar-primary"
-            : "text-sidebar-foreground/38 group-hover:text-sidebar-primary/70"
+            : "text-sidebar-foreground/70 group-hover:text-sidebar-primary"
         )}
       />
       <span className="truncate">{t.nav.items[item.href] ?? item.label}</span>
@@ -124,26 +133,31 @@ function GroupSection({
               onToggle()
             }
           }}
+          aria-label={collapsed ? groupLabel : undefined}
+          aria-expanded={collapsed ? undefined : expanded}
           className={cn(
-            "group relative flex h-9 items-center rounded-lg text-[13px] outline-none",
-            "transition-all duration-150",
-            collapsed ? "w-10 justify-center" : "w-full gap-2.5 px-2.5",
-            containsActive && !expanded
+            "group relative flex h-10 items-center rounded-lg text-[14px]",
+            "transition-colors duration-150",
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar",
+            collapsed ? "w-11 justify-center" : "w-full gap-3 px-2.5",
+            containsActive
               ? "font-semibold text-sidebar-foreground"
-              : "font-medium text-sidebar-foreground/58",
-            "hover:bg-sidebar-accent/65 hover:text-sidebar-foreground",
+              : "font-medium text-sidebar-foreground/85",
+            collapsed && containsActive && "bg-sidebar-primary/10",
+            "hover:bg-sidebar-accent hover:text-sidebar-foreground",
             collapsed && "mx-auto"
           )}
         >
           {containsActive && !expanded && !collapsed && (
-            <span className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-sidebar-primary" />
+            <span aria-hidden className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-sidebar-primary" />
           )}
           <Icon
+            aria-hidden
             className={cn(
-              "size-[15px] shrink-0 transition-colors",
+              "size-[18px] shrink-0 transition-colors",
               containsActive
                 ? "text-sidebar-primary"
-                : "text-sidebar-foreground/38 group-hover:text-sidebar-primary/70"
+                : "text-sidebar-foreground/70 group-hover:text-sidebar-primary"
             )}
           />
           {!collapsed && (
@@ -151,7 +165,7 @@ function GroupSection({
               <span className="flex-1 truncate text-left">{groupLabel}</span>
               <ChevronDown
                 className={cn(
-                  "size-3.5 shrink-0 text-sidebar-foreground/30 transition-transform duration-200",
+                  "size-4 shrink-0 text-sidebar-foreground/55 transition-transform duration-200",
                   expanded && "rotate-180"
                 )}
               />
@@ -165,7 +179,7 @@ function GroupSection({
           sideOffset={10}
           className="w-56 gap-0 p-1.5"
         >
-          <p className="mb-1 px-2 pt-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/70">
+          <p className="mb-1 px-2 pt-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
             {groupLabel}
           </p>
           <div className="space-y-0.5">
@@ -185,7 +199,7 @@ function GroupSection({
       {/* Inline accordion items */}
       {!collapsed && expanded && (
         <div className="animate-in fade-in slide-in-from-top-1 mt-0.5 space-y-0.5 duration-150">
-          <div className="ml-[19px] space-y-0.5 border-l border-sidebar-border/60 pl-2">
+          <div className="ml-[20px] space-y-0.5 border-l border-sidebar-border pl-2">
             {items.map((item) => (
               <NavItemLink
                 key={item.href}
@@ -271,7 +285,7 @@ export function Sidebar() {
 
       {/* ── Grouped navigation ── */}
       <ScrollArea className="min-h-0 flex-1">
-        <div className={cn("space-y-0.5 py-3", collapsed ? "px-2" : "px-2.5")}>
+        <nav aria-label="Main" className={cn("space-y-1 py-3", collapsed ? "px-2" : "px-2.5")}>
           {groups.map(({ group, items }) => (
             group === "Copilot" ? (
               collapsed ? (
@@ -280,14 +294,16 @@ export function Sidebar() {
                     <Link
                       href={items[0].href}
                       aria-current={isNavItemActive(items[0], pathname) ? "page" : undefined}
+                      aria-label="OBE Copilot"
                       className={cn(
-                        "flex size-10 items-center justify-center rounded-lg transition-colors",
+                        "flex size-11 items-center justify-center rounded-lg transition-colors",
+                        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar",
                         isNavItemActive(items[0], pathname)
-                          ? "bg-sidebar-accent text-sidebar-primary"
-                          : "text-sidebar-foreground/38 hover:bg-sidebar-accent/65 hover:text-sidebar-primary/70"
+                          ? "bg-sidebar-primary/10 text-sidebar-primary"
+                          : "text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-primary"
                       )}
                     >
-                      <Bot className="size-[15px]" />
+                      <Bot aria-hidden className="size-[18px]" />
                     </Link>
                   </TooltipTrigger>
                   <TooltipContent side="right" sideOffset={8}>OBE Copilot</TooltipContent>
@@ -298,7 +314,7 @@ export function Sidebar() {
                   item={items[0]}
                   active={isNavItemActive(items[0], pathname)}
                   qc={qc}
-                  className="h-9 text-[13px]"
+                  className="h-10 text-[14px] [&>svg]:size-[18px]"
                 />
               )
             ) : (
@@ -316,7 +332,7 @@ export function Sidebar() {
               />
             )
           ))}
-        </div>
+        </nav>
       </ScrollArea>
 
       {/* ── Collapse / expand toggle ── */}
@@ -330,11 +346,12 @@ export function Sidebar() {
           type="button"
           onClick={toggleSidebar}
           aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          className="flex size-8 items-center justify-center rounded-xl text-sidebar-foreground/35 transition-all hover:bg-sidebar-accent hover:text-sidebar-foreground"
+          title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          className="flex size-8 items-center justify-center rounded-xl text-sidebar-foreground/65 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
         >
           {collapsed
-            ? <ChevronRight className="size-3.5" />
-            : <ChevronLeft className="size-3.5" />}
+            ? <ChevronRight aria-hidden className="size-4" />
+            : <ChevronLeft aria-hidden className="size-4" />}
         </button>
       </div>
 
@@ -345,7 +362,8 @@ export function Sidebar() {
             <TooltipTrigger render={<span className="flex justify-center" />}>
               <Link
                 href="/profile"
-                className="flex size-10 items-center justify-center rounded-xl transition-colors hover:bg-sidebar-accent"
+                aria-label={`${displayName}: account settings`}
+                className="flex size-10 items-center justify-center rounded-xl transition-colors hover:bg-sidebar-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
               >
                 <Avatar size="sm" className="size-8 rounded-xl">
                   <AvatarFallback className="rounded-xl bg-sidebar-primary text-[11px] font-bold text-sidebar-primary-foreground">
@@ -361,7 +379,7 @@ export function Sidebar() {
         ) : (
           <Link
             href="/profile"
-            className="flex w-full items-center gap-2.5 rounded-xl p-2 transition-colors hover:bg-sidebar-accent"
+            className="flex w-full items-center gap-2.5 rounded-xl p-2 transition-colors hover:bg-sidebar-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
           >
             <Avatar size="sm" className="size-8 shrink-0 rounded-xl">
               <AvatarFallback className="rounded-xl bg-sidebar-primary text-[11px] font-bold text-sidebar-primary-foreground">
@@ -369,14 +387,14 @@ export function Sidebar() {
               </AvatarFallback>
             </Avatar>
             <div className="min-w-0 flex-1">
-              <p className="truncate text-[12px] font-semibold leading-tight text-sidebar-foreground">
+              <p className="truncate text-[13px] font-semibold leading-tight text-sidebar-foreground">
                 {displayName}
               </p>
-              <p className="truncate text-[10px] leading-tight text-sidebar-foreground/38">
+              <p className="mt-0.5 truncate text-[11px] leading-tight text-sidebar-foreground/65">
                 {roleLabel}
               </p>
             </div>
-            <Settings className="size-3.5 shrink-0 text-sidebar-foreground/28" />
+            <Settings aria-hidden className="size-4 shrink-0 text-sidebar-foreground/55" />
           </Link>
         )}
       </div>

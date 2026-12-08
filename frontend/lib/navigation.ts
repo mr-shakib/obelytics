@@ -1,46 +1,48 @@
 import {
-  Briefcase,
-  LayoutDashboard,
-  Building2,
-  Building,
-  GraduationCap,
-  Users,
-  Shield,
-  ShieldCheck,
-  Database,
-  BookOpen,
-  BookCopy,
-  Users2,
-  Target,
-  ListChecks,
-  UserCog,
-  ClipboardList,
+  Award,
+  BadgeCheck,
   Bell,
-  FileText,
-  ScrollText,
-  CheckSquare,
+  BookCopy,
+  BookOpen,
+  Bot,
+  Briefcase,
+  Building2,
+  CalendarCheck,
+  ClipboardList,
+  Database,
+  FileBadge,
+  FileCheck2,
+  FilePenLine,
+  FileUp,
+  FolderKanban,
+  Gauge,
+  GraduationCap,
+  History,
+  House,
+  IdCard,
+  KeyRound,
+  Landmark,
+  LayoutDashboard,
+  Library,
+  ListChecks,
+  MessagesSquare,
+  NotebookPen,
+  PencilLine,
+  Puzzle,
+  RefreshCcwDot,
+  ScanSearch,
   Settings,
   SlidersHorizontal,
-  Tag,
-  Boxes,
-  FileSpreadsheet,
-  IdCard,
-  FileCheck2,
-  Wrench,
-  Bot,
-  ScanSearch,
-  Presentation,
-  Cpu,
-  FolderKanban,
+  Sparkles,
+  Stamp,
+  Target,
   TrendingUp,
-  FileUp,
-  Award,
-  Archive,
-  CalendarCheck,
-  RefreshCcwDot,
-  CalendarClock,
-  Gauge,
-  MessageSquareText,
+  UserCog,
+  Users,
+  Users2,
+  UserStar,
+  Vault,
+  Wrench,
 } from "lucide-react"
 import type { LucideIcon } from "lucide-react"
 import { FYDP_GUIDEBOOK_ENABLED } from "@/lib/features"
@@ -56,32 +58,32 @@ export interface NavItem {
 export const NAV_ITEMS: NavItem[] = [
   // Core
   { label: "Dashboard", href: "/overview", icon: LayoutDashboard, permission: null, group: "Core" },
-  { label: "Approvals", href: "/approvals", icon: CheckSquare, permission: null, group: "Core" },
+  { label: "Approvals", href: "/approvals", icon: Stamp, permission: null, group: "Core" },
 
   // OBE Copilot
   { label: "OBE Copilot", href: "/copilot", icon: Bot, permission: null, group: "Copilot" },
 
   // Organization & IAM
-  { label: "Organization", href: "/organization", icon: Building2, permission: "system.organization.configure", group: "Configuration" },
-  { label: "AI Settings", href: "/ai-settings", icon: Cpu, permission: "system.organization.configure", group: "Configuration" },
-  { label: "Departments", href: "/departments", icon: Building, permission: "department.update", group: "Configuration" },
+  { label: "Organization", href: "/organization", icon: Landmark, permission: "system.organization.configure", group: "Configuration" },
+  { label: "AI Settings", href: "/ai-settings", icon: Sparkles, permission: "system.organization.configure", group: "Configuration" },
+  { label: "Departments", href: "/departments", icon: Building2, permission: "department.update", group: "Configuration" },
   { label: "Programs", href: "/programs", icon: GraduationCap, permission: "program.update", group: "Configuration" },
   { label: "Users", href: "/users", icon: Users, permission: "user.read", group: "Configuration" },
-  { label: "Program Outcome", href: "/program-outcomes", icon: Tag, permission: ["po.create", "po.update", "po.archive"], group: "Configuration" },
-  { label: "Complex Attributes", href: "/complex-attributes", icon: Boxes, permission: "config.manage", group: "Configuration" },
+  { label: "Program Outcome", href: "/program-outcomes", icon: Target, permission: ["po.create", "po.update", "po.archive"], group: "Configuration" },
+  { label: "Complex Attributes", href: "/complex-attributes", icon: Puzzle, permission: "config.manage", group: "Configuration" },
 
   // Curriculum
   { label: "Curricula", href: "/curricula", icon: BookCopy, permission: "curriculum.create", group: "Curriculum" },
   { label: "Courses", href: "/courses", icon: BookOpen, permission: "curriculum.read", group: "Curriculum" },
   { label: "Academic Batches", href: "/batches", icon: Users2, permission: "batch.create", group: "Curriculum" },
-  { label: "Module Leaders", href: "/module-leaders", icon: UserCog, permission: "faculty_assignment.create", group: "Curriculum" },
+  { label: "Module Leaders", href: "/module-leaders", icon: UserStar, permission: "faculty_assignment.create", group: "Curriculum" },
   { label: "Course Outcomes", href: "/course-outcomes", icon: ListChecks, permission: "co.read", group: "Curriculum" },
   { label: "Workforce Readiness", href: "/workforce", icon: Briefcase, permission: ["po.update", "curriculum.update"], group: "Curriculum" },
 
   // OBE
 
   // Assessment
-  { label: "My Sections", href: "/my-sections", icon: FileSpreadsheet, permission: "marks.enter", group: "Assessment" },
+  { label: "My Sections", href: "/my-sections", icon: NotebookPen, permission: "marks.enter", group: "Assessment" },
   { label: "Assessment Integrity", href: "/integrity", icon: ScanSearch, permission: "integrity.read", group: "Assessment" },
   // The FYDP guidebook module is hidden while the FYDP runs on another platform (lib/features.ts).
   ...(FYDP_GUIDEBOOK_ENABLED
@@ -104,27 +106,27 @@ export const NAV_ITEMS: NavItem[] = [
   // meetings and stakeholder surveys.
   { label: "Quality Dashboard", href: "/iqac", icon: Gauge, permission: "iqac.read", group: "Quality" },
   { label: "Quality Standards", href: "/iqac/standards", icon: Award, permission: "iqac.read", group: "Quality" },
-  { label: "Evidence Vault", href: "/iqac/evidence", icon: Archive, permission: "iqac.read", group: "Quality" },
+  { label: "Evidence Vault", href: "/iqac/evidence", icon: Vault, permission: "iqac.read", group: "Quality" },
   { label: "Work Plan", href: "/iqac/plan", icon: CalendarCheck, permission: "iqac.read", group: "Quality" },
   { label: "CQI Register", href: "/iqac/cqi", icon: RefreshCcwDot, permission: "iqac.read", group: "Quality" },
-  { label: "Meetings", href: "/iqac/meetings", icon: CalendarClock, permission: "iqac.read", group: "Quality" },
-  { label: "Surveys", href: "/iqac/surveys", icon: MessageSquareText, permission: "iqac.read", group: "Quality" },
+  { label: "Meetings", href: "/iqac/meetings", icon: MessagesSquare, permission: "iqac.read", group: "Quality" },
+  { label: "Surveys", href: "/iqac/surveys", icon: ClipboardList, permission: "iqac.read", group: "Quality" },
 
   // Reports & Accreditation
-  { label: "Accreditation Evidence", href: "/evidence", icon: FileText, permission: "accreditation.read", group: "Reports" },
+  { label: "Accreditation Evidence", href: "/evidence", icon: FileBadge, permission: "accreditation.read", group: "Reports" },
   // Hidden for now; routes remain available for future use.
   // { label: "Reports", href: "/reports", icon: FileText, permission: "report.generate", group: "Reports" },
   // { label: "Accreditation", href: "/accreditation", icon: Award, permission: "accreditation.read", group: "Reports" },
 
   // System
   { label: "Notifications", href: "/notifications", icon: Bell, permission: null, group: "System" },
-  { label: "Roles", href: "/roles", icon: Shield, permission: "system.roles.create", group: "System" },
-  { label: "Permissions", href: "/role-permissions", icon: ShieldCheck, permission: "system.permissions.grant", group: "System" },
+  { label: "Roles", href: "/roles", icon: UserCog, permission: "system.roles.create", group: "System" },
+  { label: "Permissions", href: "/role-permissions", icon: KeyRound, permission: "system.permissions.grant", group: "System" },
   { label: "System Settings", href: "/system-settings", icon: Wrench, permission: "system.organization.configure", group: "System" },
   { label: "Reference Data", href: "/ref-data", icon: Database, permission: "config.manage", group: "System" },
-  { label: "Audit Log", href: "/audit", icon: ScrollText, permission: "system.audit.read", group: "System" },
+  { label: "Audit Log", href: "/audit", icon: History, permission: "system.audit.read", group: "System" },
   // Public /docs page editor — Super Admins only (system.roles.create is a Super Admin permission)
-  { label: "Docs Page", href: "/docs-admin", icon: Presentation, permission: "system.roles.create", group: "System" },
+  { label: "Docs Page", href: "/docs-admin", icon: FilePenLine, permission: "system.roles.create", group: "System" },
 ]
 
 export const NAV_GROUPS = ["Core", "Configuration", "Curriculum", "OBE", "Assessment", "Quality", "Reports", "Copilot", "System"] as const
@@ -132,14 +134,14 @@ export const NAV_GROUPS = ["Core", "Configuration", "Curriculum", "OBE", "Assess
 export type NavGroup = typeof NAV_GROUPS[number]
 
 export const NAV_GROUP_META: Record<NavGroup, { icon: LucideIcon; label: string; short: string }> = {
-  Core:          { icon: LayoutDashboard,   label: "Core",          short: "Core"    },
+  Core:          { icon: House,             label: "Core",          short: "Core"    },
   Copilot:       { icon: Bot,               label: "OBE Copilot",   short: "Copilot" },
   Configuration: { icon: SlidersHorizontal, label: "Configuration", short: "Config"  },
-  Curriculum:    { icon: GraduationCap,     label: "Curriculum",    short: "Curric"  },
+  Curriculum:    { icon: Library,           label: "Curriculum",    short: "Curric"  },
   OBE:           { icon: Target,            label: "OBE",           short: "OBE"     },
-  Assessment:    { icon: ClipboardList,     label: "Assessment",    short: "Assess"  },
-  Quality:       { icon: Award,             label: "Quality (IQAC)", short: "IQAC"   },
-  Reports:       { icon: FileText,          label: "Reports",       short: "Reports" },
+  Assessment:    { icon: PencilLine,        label: "Assessment",    short: "Assess"  },
+  Quality:       { icon: BadgeCheck,        label: "Quality (IQAC)", short: "IQAC"   },
+  Reports:       { icon: FileBadge,         label: "Reports",       short: "Reports" },
   System:        { icon: Settings,          label: "System",        short: "System"  },
 }
 
