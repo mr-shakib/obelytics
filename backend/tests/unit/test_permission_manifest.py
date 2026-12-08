@@ -145,5 +145,6 @@ def test_full_access_roles_include_every_seeded_permission():
     # change the quality framework or write the IQAC work plan.
     iqac_only = {
         "iqac.evidence.verify", "iqac.framework.manage", "iqac.plan.manage", "iqac.plan.approve",
+        "iqac.cqi.manage",
     }
     assert roles_by_name["Program Coordinator"] == all_codes - iqac_only

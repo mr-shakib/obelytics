@@ -1,6 +1,6 @@
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
-import type { ActivityStatus, CoverageStatus, EvidenceStatus, ExpiryState, PlanStatus } from "@/lib/api/iqac"
+import type { ActivityStatus, CoverageStatus, CqiStatus, EvidenceStatus, ExpiryState, PlanStatus } from "@/lib/api/iqac"
 
 const GREEN = "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300"
 const AMBER = "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300"
@@ -32,6 +32,32 @@ export const PLAN_STATUS_META: Record<PlanStatus, { label: string; className: st
   DRAFT: { label: "Draft", className: AMBER },
   APPROVED: { label: "Approved", className: GREEN },
   CLOSED: { label: "Closed", className: "border-border bg-muted text-muted-foreground" },
+}
+
+const GREY = "border-border bg-muted text-muted-foreground"
+const VIOLET = "border-violet-200 bg-violet-50 text-violet-700 dark:border-violet-900 dark:bg-violet-950/40 dark:text-violet-300"
+
+export const CQI_STATUS_META: Record<CqiStatus, { label: string; className: string; hint: string }> = {
+  IDENTIFIED: { label: "Identified", className: AMBER, hint: "Raised; the root cause and action are not written yet" },
+  PLANNED: { label: "Action planned", className: BLUE, hint: "Root cause found and action planned; being carried out" },
+  IMPLEMENTED: { label: "Awaiting review", className: VIOLET, hint: "Done, with evidence; the IQAC checks whether it worked" },
+  CLOSED: { label: "Closed", className: GREEN, hint: "Reviewed as effective" },
+  DROPPED: { label: "Dropped", className: `${GREY} line-through`, hint: "Dropped with a reason" },
+}
+
+export function CqiStatusBadge({ status, overdue, cycle }: { status: CqiStatus; overdue?: boolean; cycle?: number }) {
+  const meta = CQI_STATUS_META[status]
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1">
+      <Badge variant="outline" title={meta.hint} className={cn("font-normal", meta.className)}>{meta.label}</Badge>
+      {cycle && cycle > 1 ? (
+        <Badge variant="outline" title="Reviewed as not effective before; this is a new attempt" className={cn("font-normal", AMBER)}>
+          Cycle {cycle}
+        </Badge>
+      ) : null}
+      {overdue && <Badge variant="outline" className={cn("font-normal", RED)}>Overdue</Badge>}
+    </span>
+  )
 }
 
 export function ActivityStatusBadge({ status, overdue }: { status: ActivityStatus; overdue?: boolean }) {

@@ -17,6 +17,12 @@ export const iqacKeys = {
   activity: (id: string) => ["iqac", "activity", id] as const,
   people: ["iqac", "people"] as const,
   criterionActivities: (id: string) => ["iqac", "criterion-activities", id] as const,
+  cqi: (filters: object) => ["iqac", "cqi", filters] as const,
+  cqiCounts: ["iqac", "cqi-counts"] as const,
+  cqiItem: (id: string) => ["iqac", "cqi-item", id] as const,
+  gapCandidates: ["iqac", "gap-candidates"] as const,
+  meetings: ["iqac", "meetings"] as const,
+  meeting: (id: string) => ["iqac", "meeting", id] as const,
 }
 
 export function useIqacMe() {

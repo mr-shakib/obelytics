@@ -22,6 +22,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 
 from app.core.database import Base
@@ -282,6 +283,139 @@ class ActivityEvidence(Base):
     organization_id = _org()
     activity_id = Column(
         _UUID, ForeignKey("iqac.activities.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    document_id = Column(
+        _UUID, ForeignKey("iqac.evidence_documents.id", ondelete="CASCADE"), nullable=False,
+        index=True,
+    )
+    attached_by = Column(_UUID, ForeignKey("iam.users.id", ondelete="SET NULL"), nullable=True)
+    created_at = _created()
+
+
+# ── CQI register and meetings ─────────────────────────────────────────────────
+#
+# The IQAC's register of improvement items. An item is raised (IDENTIFIED) from an
+# attainment gap, a meeting decision, a survey, an audit or a review; gets a root cause and
+# an action (PLANNED); is carried out with evidence attached (IMPLEMENTED); and is then
+# reviewed for effectiveness. An effective item is CLOSED; one that wasn't effective goes
+# back to PLANNED for another cycle. An item can also be DROPPED with a reason.
+
+CQI_SOURCES = ("ATTAINMENT_GAP", "MEETING", "SURVEY", "AUDIT", "EXTERNAL_REVIEW", "OTHER")
+CQI_STATUSES = ("IDENTIFIED", "PLANNED", "IMPLEMENTED", "CLOSED", "DROPPED")
+MEETING_TYPES = ("IQAC_COMMITTEE", "QA_REVIEW", "SELF_ASSESSMENT", "STAKEHOLDER", "OTHER")
+
+
+class Meeting(Base):
+    __tablename__ = "meetings"
+    __table_args__ = (
+        CheckConstraint("status IN ('SCHEDULED','FINALIZED')", name="chk_iqac_meeting_status"),
+        {"schema": "iqac"},
+    )
+
+    id = _id()
+    organization_id = _org()
+    title = Column(String(200), nullable=False)
+    meeting_type = Column(String(30), nullable=False)
+    held_on = Column(Date, nullable=False)
+    location = Column(String(200), nullable=True)
+    agenda = Column(Text, nullable=True)
+    minutes = Column(Text, nullable=True)
+    # Staff who attended (user ids) and anyone else, as written (e.g. "Industry: two guests").
+    attendee_user_ids = Column(JSONB, nullable=False, server_default=sa.text("'[]'::jsonb"))
+    guests = Column(Text, nullable=True)
+    status = Column(String(20), nullable=False, server_default="SCHEDULED")
+    minutes_document_id = Column(
+        _UUID, ForeignKey("iqac.evidence_documents.id", ondelete="SET NULL"), nullable=True
+    )
+    finalized_by = Column(_UUID, ForeignKey("iam.users.id", ondelete="SET NULL"), nullable=True)
+    finalized_at = Column(DateTime(timezone=True), nullable=True)
+    created_by = Column(_UUID, ForeignKey("iam.users.id", ondelete="SET NULL"), nullable=True)
+    created_at = _created()
+    updated_at = _updated()
+
+
+class CqiItem(Base):
+    __tablename__ = "cqi_items"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "number", name="uq_iqac_cqi_item_number"),
+        CheckConstraint(
+            "status IN ('IDENTIFIED','PLANNED','IMPLEMENTED','CLOSED','DROPPED')",
+            name="chk_iqac_cqi_status",
+        ),
+        CheckConstraint(
+            "source IN ('ATTAINMENT_GAP','MEETING','SURVEY','AUDIT','EXTERNAL_REVIEW','OTHER')",
+            name="chk_iqac_cqi_source",
+        ),
+        CheckConstraint(
+            "effectiveness IS NULL OR effectiveness IN ('EFFECTIVE','NOT_EFFECTIVE')",
+            name="chk_iqac_cqi_effectiveness",
+        ),
+        {"schema": "iqac"},
+    )
+
+    id = _id()
+    organization_id = _org()
+    number = Column(Integer, nullable=False)  # shown as CQI-007
+    title = Column(String(300), nullable=False)
+    description = Column(Text, nullable=True)
+    source = Column(String(20), nullable=False)
+    po_gap_id = Column(
+        _UUID, ForeignKey("cqi.po_attainment_gaps.id", ondelete="SET NULL"), nullable=True,
+        index=True,
+    )
+    meeting_id = Column(
+        _UUID, ForeignKey("iqac.meetings.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    department_id = Column(
+        _UUID, ForeignKey("org.departments.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    owner_user_id = Column(
+        _UUID, ForeignKey("iam.users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    due_date = Column(Date, nullable=True)
+    root_cause = Column(Text, nullable=True)
+    action_plan = Column(Text, nullable=True)
+    status = Column(String(20), nullable=False, server_default="IDENTIFIED")
+    cycle = Column(Integer, nullable=False, server_default="1")
+    implementation_note = Column(Text, nullable=True)
+    effectiveness = Column(String(20), nullable=True)
+    review_note = Column(Text, nullable=True)
+    reviewed_by = Column(_UUID, ForeignKey("iam.users.id", ondelete="SET NULL"), nullable=True)
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    closed_at = Column(DateTime(timezone=True), nullable=True)
+    created_by = Column(_UUID, ForeignKey("iam.users.id", ondelete="SET NULL"), nullable=True)
+    created_at = _created()
+    updated_at = _updated()
+
+
+class CqiItemCriterion(Base):
+    __tablename__ = "cqi_item_criteria"
+    __table_args__ = (
+        UniqueConstraint("item_id", "criterion_id", name="uq_iqac_cqi_item_criterion"),
+        {"schema": "iqac"},
+    )
+
+    id = _id()
+    organization_id = _org()
+    item_id = Column(
+        _UUID, ForeignKey("iqac.cqi_items.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    criterion_id = Column(
+        _UUID, ForeignKey("iqac.criteria.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+
+
+class CqiItemEvidence(Base):
+    __tablename__ = "cqi_item_evidence"
+    __table_args__ = (
+        UniqueConstraint("item_id", "document_id", name="uq_iqac_cqi_item_evidence"),
+        {"schema": "iqac"},
+    )
+
+    id = _id()
+    organization_id = _org()
+    item_id = Column(
+        _UUID, ForeignKey("iqac.cqi_items.id", ondelete="CASCADE"), nullable=False, index=True
     )
     document_id = Column(
         _UUID, ForeignKey("iqac.evidence_documents.id", ondelete="CASCADE"), nullable=False,

@@ -10,12 +10,16 @@ synthetic accounts (password Demo@2026): an IQAC Director, an IQAC Officer, a QA
 person for CSE and one for EEE, and an External Reviewer. Then it uploads about thirty
 generated one-page PDFs through the real IQAC service, so versions, links, reviews and
 the audit trail are what a real upload would leave: most verified, some waiting for
-review, two rejected with a reason, one expired and one about to expire.
+review, two rejected with a reason, one expired and one about to expire. It also writes
+this year's approved work plan, two IQAC committee meetings (one held, its minutes filed
+as evidence; one upcoming) and a CQI register with items at every stage, including one
+whose first action was reviewed as not effective.
 
 The PDFs are generated here and say they are synthetic; they are stored in Cloudinary
 (folder "iqac"), unless --no-upload is given, in which case nothing leaves the machine
 and the documents can't be opened. Evidence is only seeded into an organization that
-has none yet, and the work plan only if there is none for 2026-2027. Only runs on an
+has none yet, the work plan only if there is none for 2026-2027, and the meetings and
+register only if the organization has no meetings yet. Only runs on an
 organization flagged is_demo: it never touches real data.
 """
 
@@ -41,14 +45,23 @@ from app.core.security import hash_password
 from app.modules.iam.models import PasswordCredential, Role, User, UserRoleAssignment
 from app.modules.iqac import bac
 from app.modules.iqac.access import IqacAccess
+from app.modules.iqac.cqi_register import CqiRegisterService, MeetingService
 from app.modules.iqac.models import (
     EvidenceDocument,
+    Meeting,
     QualityCriterion,
     QualityFramework,
     QualityStandard,
     WorkPlan,
 )
-from app.modules.iqac.schemas import ActivityCreate, PlanCreate
+from app.modules.iqac.pdf import text_pdf
+from app.modules.iqac.schemas import (
+    ActivityCreate,
+    CqiItemCreate,
+    MeetingCreate,
+    MeetingUpdate,
+    PlanCreate,
+)
 from app.modules.iqac.service import IqacService, install_bac_framework
 from app.modules.iqac.workplan import WorkPlanService
 from app.modules.org.models import Department, Organization
@@ -163,43 +176,7 @@ ACTIVITIES: tuple[Act, ...] = (
 )
 
 
-# ── A one-page PDF, written by hand (no PDF library needed) ───────────────────
-
-def _pdf(lines: list[str]) -> bytes:
-    def esc(text: str) -> str:
-        text = text.encode("latin-1", "replace").decode("latin-1")
-        return text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
-
-    stream = ["BT", "/F1 11 Tf", "14 TL", "56 780 Td"]
-    for i, line in enumerate(lines):
-        if i == 0:
-            stream += ["/F1 16 Tf", f"({esc(line)}) Tj", "/F1 11 Tf", "T*", "T*"]
-        else:
-            stream += [f"({esc(line)}) Tj", "T*"]
-    stream.append("ET")
-    content = "\n".join(stream).encode("latin-1")
-    objects = [
-        b"<< /Type /Catalog /Pages 2 0 R >>",
-        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] "
-        b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
-        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-        b"<< /Length " + str(len(content)).encode() + b" >>\nstream\n" + content
-        + b"\nendstream",
-    ]
-    out = bytearray(b"%PDF-1.4\n")
-    offsets = []
-    for number, body in enumerate(objects, start=1):
-        offsets.append(len(out))
-        out += f"{number} 0 obj\n".encode() + body + b"\nendobj\n"
-    xref = len(out)
-    out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode()
-    for offset in offsets:
-        out += f"{offset:010d} 00000 n \n".encode()
-    out += (f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n"
-            .encode())
-    return bytes(out)
-
+# ── Generated documents ───────────────────────────────────────────────────────
 
 def _document_pdf(doc: Doc, dept_name: str | None, criteria: list[QualityCriterion],
                   version: int) -> bytes:
@@ -218,7 +195,7 @@ def _document_pdf(doc: Doc, dept_name: str | None, criteria: list[QualityCriteri
         if c.guidance:
             lines.append(f"      expected: {c.guidance[:80]}")
     lines += ["", "Approved by: [synthetic signatory]", f"Date: {date.today().isoformat()}"]
-    return _pdf(lines)
+    return text_pdf(lines[0], lines[1:])
 
 
 # ── Seeding ───────────────────────────────────────────────────────────────────
@@ -260,7 +237,7 @@ async def _department(db: AsyncSession, org_id: UUID, name: str, short: str) -> 
 def _access(user: User, org_id: UUID, review: bool) -> IqacAccess:
     return IqacAccess(org_id, user.id, user.department_id, can_upload=True, can_review=review,
                       can_manage_framework=review, can_manage_plan=review,
-                      can_approve_plan=review)
+                      can_approve_plan=review, can_manage_cqi=review)
 
 
 async def seed(org_id: UUID, upload: bool) -> None:
@@ -332,6 +309,7 @@ async def seed(org_id: UUID, upload: bool) -> None:
         people = {"director": director, "officer": officer, "CSE": focal["CSE"],
                   "EEE": focal["EEE"]}
         await _seed_plan(db, org_id, departments, people, criteria, fw.id)
+        await _seed_register(db, org_id, departments, people, criteria)
 
         summary = await IqacService(db).framework_detail(
             _access(director, org_id, review=True), fw.id
@@ -420,6 +398,188 @@ async def _seed_plan(db, org_id, departments, people, criteria, framework_id) ->
             await service.report_progress(access, activity_id, act.status, act.note)
         print(f"  {act.status:<11} {act.title}")
     print(f"  work plan {PLAN_YEAR}: {len(ACTIVITIES)} activities, approved")
+
+
+# ── CQI register and meetings ────────────────────────────────────────────────
+
+@dataclass(frozen=True)
+class Item:
+    title: str
+    source: str  # MEETING items are decisions of the first committee meeting
+    owner: str  # director | officer | CSE | EEE
+    dept: str | None
+    due: str
+    criteria: tuple[str, ...]
+    # IDENTIFIED | PLANNED | IMPLEMENTED | CLOSED | DROPPED | RETRIED (closed in cycle 2)
+    stage: str
+    cycles: tuple[tuple[str, str, str, str], ...] = ()  # root cause, action, proof, review
+    proof_existing: str | None = None  # an evidence document already in the vault
+    reason: str | None = None  # why it was dropped
+    details: str | None = None
+
+
+ITEMS: tuple[Item, ...] = (
+    Item("Check every course file before the semester ends", "MEETING", "CSE", "CSE",
+         "2026-11-30", ("4-8", "5-2"), "RETRIED", (
+             ("Course files are compiled only when an accreditation visit is announced",
+              "The CSE QA focal person checks every course file in week 12 against a checklist",
+              "CSE course file checklist, week 12 (Fall 2026)",
+              "Spot check in week 14: 6 of 40 files lacked the CO attainment sheet"),
+             ("The checklist left out the CO attainment sheet, so teachers did not know it "
+              "was required",
+              "Add the attainment sheet to the checklist; teachers export it from the marksheet",
+              "CSE course file re-check, week 15 (Fall 2026)",
+              "Re-check of all 40 files: every file complete, attainment sheets included"),
+         )),
+    Item("Publish assessment schemes to students in the first week", "MEETING", "EEE", "EEE",
+         "2027-01-15", ("5-4",), "PLANNED", (
+             ("Schemes are announced in class but not published, and students miss them",
+              "Each EEE course posts its assessment scheme on the LMS in week 1", "", ""),
+         )),
+    Item("Collect employer feedback through the stakeholder survey", "MEETING", "officer",
+         None, "2026-11-15", ("10-2",), "IMPLEMENTED", (
+             ("Employers were never asked; the survey only reached students and alumni",
+              "Add an employer questionnaire and send it to 60 industry partners", "", ""),
+         ), proof_existing="Stakeholder survey results 2025"),
+    Item("EEE laboratory inventory is out of date", "AUDIT", "EEE", "EEE", "2026-11-30",
+         ("8-4",), "PLANNED", (
+             ("No one is responsible for updating the inventory after purchases",
+              "The lab in-charge updates the inventory each semester; the focal person checks it",
+              "", ""),
+         ), details="Internal audit, October 2026: the inventory on file is from 2021."),
+    Item("Students rate access to library e-resources low (2.9 of 5)", "SURVEY", "officer",
+         None, "2027-02-28", ("8-2",), "IDENTIFIED",
+         details="Stakeholder survey 2026, student questionnaire, item 14."),
+    Item("Student grievance procedure not yet approved by the Syndicate", "EXTERNAL_REVIEW",
+         "director", None, "2026-12-20", ("3-6",), "PLANNED", (
+             ("The draft was never placed before the Syndicate",
+              "Place the revised procedure on the Syndicate's December agenda", "", ""),
+         )),
+    Item("Orientation programme had no session on academic integrity", "AUDIT", "officer",
+         None, "2026-09-30", ("6-4",), "CLOSED", (
+             ("The programme was copied from earlier years without review",
+              "Add a one-hour academic integrity session, run by the proctor's office", "",
+              "Spring 2026 programme included the session; 410 students attended"),
+         ), proof_existing="Orientation programme for new students, Spring 2026"),
+    Item("Make-up classes recorded on paper in EEE", "AUDIT", "EEE", "EEE", "2026-12-31",
+         ("5-3",), "DROPPED",
+         reason="The student information system now records make-up classes; no separate "
+                "action is needed."),
+)
+
+MEETING_ONE = {
+    "title": "IQAC committee, 1st meeting 2026-2027",
+    "held_on": "2026-08-20",
+    "location": "Board room, administrative building",
+    "agenda": "1. Confirmation of the minutes of the last meeting\n"
+              "2. Annual work plan 2026-2027\n"
+              "3. Course file audit findings\n"
+              "4. Stakeholder survey 2026\n"
+              "5. Any other business",
+    "guests": "Two external members (industry), one student representative",
+    "minutes": "1. The minutes of the last meeting were confirmed without change.\n"
+               "2. The IQAC Officer presented the draft work plan for 2026-2027. The committee "
+               "asked that every activity name an owner and a due date before approval.\n"
+               "3. The internal audit found course files compiled only before accreditation "
+               "visits. The committee resolved that files be checked every semester.\n"
+               "4. The survey will add an employer questionnaire this year.\n"
+               "5. EEE will publish assessment schemes to students in the first week.\n"
+               "The meeting closed with thanks to the chair.",
+}
+MEETING_TWO = {
+    "title": "IQAC committee, 2nd meeting 2026-2027",
+    "held_on": "2026-12-17",
+    "location": "Board room, administrative building",
+    "agenda": "1. Confirmation of the minutes of the 1st meeting\n"
+              "2. Progress of the work plan and overdue activities\n"
+              "3. CQI register: items awaiting review\n"
+              "4. Preparation of the AQAR 2025-2026",
+}
+
+
+async def _proof(db, org_id, owner, officer, title: str, criteria) -> UUID:
+    """A synthetic proof document, uploaded by the item's owner and verified by the IQAC."""
+    service = IqacService(db)
+    body = text_pdf(title, ["Synthetic demo document, generated for the IQAC demo.", "",
+                            "Evidence that a CQI action was carried out."])
+    detail = await service.upload(
+        _access(owner, org_id, review=False), filename=f"{title[:50].lower()}.pdf".replace(" ", "-"),
+        content_type="application/pdf", body=body, title=title, document_type="RECORD",
+        description="Synthetic demo document.", department_id=owner.department_id,
+        academic_year=PLAN_YEAR, criterion_ids=[c.id for c in criteria],
+    )
+    await service.verify(_access(officer, org_id, review=True), detail.id, "Checked")
+    return detail.id
+
+
+async def _seed_register(db, org_id, departments, people, criteria) -> None:
+    """Two committee meetings and a CQI register with items at every stage."""
+    if await db.scalar(select(Meeting.id).where(Meeting.organization_id == org_id).limit(1)):
+        print("  meetings already present; not adding the register again")
+        return
+    officer, director = people["officer"], people["director"]
+    iqac = _access(officer, org_id, review=True)
+    reviewer = _access(director, org_id, review=True)
+    meetings = MeetingService(db)
+    register = CqiRegisterService(db)
+    members = [people[k].id for k in ("director", "officer", "CSE", "EEE")]
+
+    first = await meetings.create(iqac, MeetingCreate(
+        title=MEETING_ONE["title"], meeting_type="IQAC_COMMITTEE",
+        held_on=date.fromisoformat(MEETING_ONE["held_on"]), location=MEETING_ONE["location"],
+        agenda=MEETING_ONE["agenda"], attendee_user_ids=members, guests=MEETING_ONE["guests"],
+    ))
+    documents = {
+        d.title: d.id
+        for d in (await db.execute(select(EvidenceDocument).where(
+            EvidenceDocument.organization_id == org_id))).scalars()
+    }
+    for item in ITEMS:
+        owner = people[item.owner]
+        dept = departments.get(item.dept) if item.dept else None
+        linked = [criteria[c] for c in item.criteria]
+        data = CqiItemCreate(
+            title=item.title, description=item.details,
+            source=item.source if item.source != "MEETING" else "OTHER",
+            department_id=dept.id if dept else None, owner_user_id=owner.id,
+            due_date=date.fromisoformat(item.due), criterion_ids=[c.id for c in linked],
+        )
+        if item.source == "MEETING":
+            meeting = await db.get(Meeting, first.id)
+            raised = await register.raise_item(iqac, data, meeting=meeting)
+        else:
+            raised = await register.raise_item(iqac, data)
+        work = _access(owner, org_id, review=item.owner in ("director", "officer"))
+        stage = item.stage
+        if stage == "DROPPED":
+            await register.drop(iqac, raised.id, item.reason or "No longer needed")
+        for n, (cause, action, proof, review) in enumerate(item.cycles):
+            await register.plan(work, raised.id, cause, action, None)
+            if stage == "PLANNED":
+                break
+            if proof:
+                doc_id = await _proof(db, org_id, owner, officer, proof, linked)
+                ids = [doc_id]
+            else:
+                ids = [documents[item.proof_existing]]
+            current = (await register.item_detail(work, raised.id)).evidence
+            await register.set_evidence(work, raised.id, [d.id for d in current] + ids)
+            await register.implemented(work, raised.id, None)
+            if stage == "IMPLEMENTED":
+                break
+            last = n == len(item.cycles) - 1
+            await register.review(reviewer, raised.id, last, review)
+        print(f"  {stage:<11} CQI {item.title}")
+
+    await meetings.update(iqac, first.id, MeetingUpdate(minutes=MEETING_ONE["minutes"]))
+    await meetings.finalize(iqac, first.id, file_as_evidence=True,
+                            criterion_ids=[criteria["10-1"].id])
+    await meetings.create(iqac, MeetingCreate(
+        title=MEETING_TWO["title"], meeting_type="IQAC_COMMITTEE",
+        held_on=date.fromisoformat(MEETING_TWO["held_on"]), location=MEETING_TWO["location"],
+        agenda=MEETING_TWO["agenda"], attendee_user_ids=members,
+    ))
+    print(f"  meetings: one held (minutes filed as evidence), one on {MEETING_TWO['held_on']}")
 
 
 def main() -> None:

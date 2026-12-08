@@ -238,6 +238,7 @@ class IqacMe(BaseModel):
     can_manage_framework: bool
     can_manage_plan: bool = False
     can_approve_plan: bool = False
+    can_manage_cqi: bool = False
     department_id: UUID | None
     document_types: list[str] = list(DOCUMENT_TYPES)
 
@@ -374,3 +375,176 @@ class Person(BaseModel):
     email: str
     department_id: UUID | None
     department_name: str | None
+
+
+# ── CQI register and meetings ────────────────────────────────────────────────
+
+CqiSource = Literal["ATTAINMENT_GAP", "MEETING", "SURVEY", "AUDIT", "EXTERNAL_REVIEW", "OTHER"]
+CqiStatus = Literal["IDENTIFIED", "PLANNED", "IMPLEMENTED", "CLOSED", "DROPPED"]
+MeetingType = Literal["IQAC_COMMITTEE", "QA_REVIEW", "SELF_ASSESSMENT", "STAKEHOLDER", "OTHER"]
+
+
+class CqiItemCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=300)
+    description: str | None = None
+    source: CqiSource = "OTHER"
+    po_gap_id: UUID | None = None
+    department_id: UUID | None = None
+    owner_user_id: UUID | None = None
+    due_date: date | None = None
+    criterion_ids: list[UUID] = Field(default_factory=list, max_length=100)
+
+
+class CqiItemUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=300)
+    description: str | None = None
+    department_id: UUID | None = None
+    owner_user_id: UUID | None = None
+    due_date: date | None = None
+    criterion_ids: list[UUID] | None = Field(default=None, max_length=100)
+
+
+class CqiPlanInput(BaseModel):
+    root_cause: str = Field(min_length=5, max_length=4000)
+    action_plan: str = Field(min_length=5, max_length=4000)
+    due_date: date | None = None
+
+
+class CqiImplemented(BaseModel):
+    note: str | None = Field(default=None, max_length=4000)
+
+
+class CqiReview(BaseModel):
+    effective: bool
+    note: str = Field(min_length=5, max_length=4000)
+
+
+class CqiDrop(BaseModel):
+    reason: str = Field(min_length=5, max_length=2000)
+
+
+class CqiEvidenceUpdate(BaseModel):
+    document_ids: list[UUID] = Field(max_length=50)
+
+
+class PoGapRef(BaseModel):
+    id: UUID
+    program_name: str
+    term_name: str
+    po_code: str
+    po_title: str | None
+    attainment_pct: float
+    threshold_pct: float
+    status: str
+
+
+class CqiItemResponse(BaseModel):
+    id: UUID
+    number: int
+    ref: str
+    title: str
+    description: str | None
+    source: CqiSource
+    po_gap: PoGapRef | None
+    meeting_id: UUID | None
+    meeting_title: str | None
+    department_id: UUID | None
+    department_name: str | None
+    owner_user_id: UUID | None
+    owner_name: str | None
+    due_date: date | None
+    overdue: bool
+    root_cause: str | None
+    action_plan: str | None
+    status: CqiStatus
+    cycle: int
+    implementation_note: str | None
+    effectiveness: Literal["EFFECTIVE", "NOT_EFFECTIVE"] | None
+    review_note: str | None
+    reviewed_by_name: str | None
+    reviewed_at: datetime | None
+    closed_at: datetime | None
+    criteria: list[LinkedCriterion]
+    evidence: list[ActivityDocument]
+    # Write the root cause and action, attach evidence, report it done.
+    can_work: bool
+    # Edit, review effectiveness, close or drop.
+    can_manage: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class CqiItemDetail(CqiItemResponse):
+    history: list[EvidenceHistoryEntry]
+
+
+class CqiCounts(BaseModel):
+    total: int = 0
+    identified: int = 0
+    planned: int = 0
+    implemented: int = 0
+    closed: int = 0
+    dropped: int = 0
+    overdue: int = 0
+    effective: int = 0
+    not_effective_reviews: int = 0
+
+
+class GapCandidate(PoGapRef):
+    """A program PO gap no open register item addresses yet."""
+
+
+class MeetingCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    meeting_type: MeetingType = "IQAC_COMMITTEE"
+    held_on: date
+    location: str | None = Field(default=None, max_length=200)
+    agenda: str | None = None
+    attendee_user_ids: list[UUID] = Field(default_factory=list, max_length=100)
+    guests: str | None = None
+
+
+class MeetingUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    meeting_type: MeetingType | None = None
+    held_on: date | None = None
+    location: str | None = Field(default=None, max_length=200)
+    agenda: str | None = None
+    minutes: str | None = None
+    attendee_user_ids: list[UUID] | None = Field(default=None, max_length=100)
+    guests: str | None = None
+
+
+class MeetingFinalize(BaseModel):
+    # File the minutes in the evidence vault as a PDF, linked to these criteria.
+    file_as_evidence: bool = True
+    criterion_ids: list[UUID] = Field(default_factory=list, max_length=20)
+
+
+class MeetingSummary(BaseModel):
+    id: UUID
+    title: str
+    meeting_type: MeetingType
+    held_on: date
+    location: str | None
+    status: Literal["SCHEDULED", "FINALIZED"]
+    attendees: int
+    decisions: int
+    open_decisions: int
+
+
+class Attendee(BaseModel):
+    id: UUID
+    name: str
+
+
+class MeetingDetail(MeetingSummary):
+    agenda: str | None
+    minutes: str | None
+    attendee_list: list[Attendee]
+    guests: str | None
+    minutes_document_id: UUID | None
+    finalized_by_name: str | None
+    finalized_at: datetime | None
+    decision_items: list[CqiItemResponse]
+    can_manage: bool

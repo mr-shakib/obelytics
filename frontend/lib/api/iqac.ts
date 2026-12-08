@@ -126,6 +126,7 @@ export type IqacMe = {
   can_manage_framework: boolean
   can_manage_plan: boolean
   can_approve_plan: boolean
+  can_manage_cqi: boolean
   department_id: string | null
   document_types: string[]
 }
@@ -245,6 +246,144 @@ export type ActivityInput = {
 
 export type PlanFilters = { status?: ActivityStatus; department_id?: string; mine?: boolean; overdue?: boolean }
 
+// ── CQI register and meetings ────────────────────────────────────────────────
+
+export type CqiSource = "ATTAINMENT_GAP" | "MEETING" | "SURVEY" | "AUDIT" | "EXTERNAL_REVIEW" | "OTHER"
+export type CqiStatus = "IDENTIFIED" | "PLANNED" | "IMPLEMENTED" | "CLOSED" | "DROPPED"
+export type MeetingType = "IQAC_COMMITTEE" | "QA_REVIEW" | "SELF_ASSESSMENT" | "STAKEHOLDER" | "OTHER"
+
+export type PoGapRef = {
+  id: string
+  program_name: string
+  term_name: string
+  po_code: string
+  po_title: string | null
+  attainment_pct: number
+  threshold_pct: number
+  status: string
+}
+
+export type CqiItem = {
+  id: string
+  number: number
+  ref: string
+  title: string
+  description: string | null
+  source: CqiSource
+  po_gap: PoGapRef | null
+  meeting_id: string | null
+  meeting_title: string | null
+  department_id: string | null
+  department_name: string | null
+  owner_user_id: string | null
+  owner_name: string | null
+  due_date: string | null
+  overdue: boolean
+  root_cause: string | null
+  action_plan: string | null
+  status: CqiStatus
+  cycle: number
+  implementation_note: string | null
+  effectiveness: "EFFECTIVE" | "NOT_EFFECTIVE" | null
+  review_note: string | null
+  reviewed_by_name: string | null
+  reviewed_at: string | null
+  closed_at: string | null
+  criteria: LinkedCriterion[]
+  evidence: { id: string; title: string; status: EvidenceStatus }[]
+  /** Write the root cause and action, attach evidence, report it done. */
+  can_work: boolean
+  /** Edit, review effectiveness, drop. */
+  can_manage: boolean
+  created_at: string
+  updated_at: string
+}
+
+export type CqiItemDetail = CqiItem & { history: EvidenceHistoryEntry[] }
+
+export type CqiCounts = {
+  total: number
+  identified: number
+  planned: number
+  implemented: number
+  closed: number
+  dropped: number
+  overdue: number
+  effective: number
+  not_effective_reviews: number
+}
+
+export type CqiItemInput = {
+  title: string
+  description?: string | null
+  source?: CqiSource
+  po_gap_id?: string | null
+  department_id?: string | null
+  owner_user_id?: string | null
+  due_date?: string | null
+  criterion_ids: string[]
+}
+
+export type CqiFilters = {
+  status?: CqiStatus
+  source?: CqiSource
+  department_id?: string
+  mine?: boolean
+  overdue?: boolean
+}
+
+export type MeetingSummary = {
+  id: string
+  title: string
+  meeting_type: MeetingType
+  held_on: string
+  location: string | null
+  status: "SCHEDULED" | "FINALIZED"
+  attendees: number
+  decisions: number
+  open_decisions: number
+}
+
+export type MeetingDetail = MeetingSummary & {
+  agenda: string | null
+  minutes: string | null
+  attendee_list: { id: string; name: string }[]
+  guests: string | null
+  minutes_document_id: string | null
+  finalized_by_name: string | null
+  finalized_at: string | null
+  decision_items: CqiItem[]
+  can_manage: boolean
+}
+
+export type MeetingInput = {
+  title: string
+  meeting_type: MeetingType
+  held_on: string
+  location?: string | null
+  agenda?: string | null
+  minutes?: string | null
+  attendee_user_ids: string[]
+  guests?: string | null
+}
+
+export const CQI_SOURCE_LABELS: Record<CqiSource, string> = {
+  ATTAINMENT_GAP: "Attainment gap",
+  MEETING: "Meeting decision",
+  SURVEY: "Survey",
+  AUDIT: "Internal audit",
+  EXTERNAL_REVIEW: "External review",
+  OTHER: "Other",
+}
+
+export const MEETING_TYPE_LABELS: Record<MeetingType, string> = {
+  IQAC_COMMITTEE: "IQAC committee",
+  QA_REVIEW: "Quality review",
+  SELF_ASSESSMENT: "Self-assessment committee",
+  STAKEHOLDER: "Stakeholder consultation",
+  OTHER: "Other",
+}
+
 export const DOCUMENT_TYPE_LABELS: Record<string, string> = {
   POLICY: "Policy",
   PLAN: "Plan",
@@ -346,6 +485,40 @@ export const iqacApi = {
   setActivityEvidence: (id: string, documentIds: string[]) =>
     send<ActivityDetail>(`/activities/${id}/evidence`, "PUT", { document_ids: documentIds }),
   criterionActivities: (criterionId: string) => json<Activity[]>(`/criteria/${criterionId}/activities`),
+
+  cqiItems: (filters: CqiFilters = {}) =>
+    json<CqiItem[]>(`/cqi${query({
+      status: filters.status,
+      source: filters.source,
+      department_id: filters.department_id,
+      mine: filters.mine ? "true" : undefined,
+      overdue: filters.overdue ? "true" : undefined,
+    })}`),
+  cqiCounts: () => json<CqiCounts>("/cqi/counts"),
+  gapCandidates: () => json<PoGapRef[]>("/cqi/gap-candidates"),
+  cqiItem: (id: string) => json<CqiItemDetail>(`/cqi/${id}`),
+  raiseCqi: (body: CqiItemInput) => send<CqiItemDetail>("/cqi", "POST", body),
+  updateCqi: (id: string, body: Partial<CqiItemInput>) => send<CqiItemDetail>(`/cqi/${id}`, "PATCH", body),
+  planCqi: (id: string, body: { root_cause: string; action_plan: string; due_date?: string | null }) =>
+    send<CqiItemDetail>(`/cqi/${id}/plan`, "POST", body),
+  setCqiEvidence: (id: string, documentIds: string[]) =>
+    send<CqiItemDetail>(`/cqi/${id}/evidence`, "PUT", { document_ids: documentIds }),
+  cqiImplemented: (id: string, note?: string) =>
+    send<CqiItemDetail>(`/cqi/${id}/implemented`, "POST", { note: note || null }),
+  reviewCqi: (id: string, effective: boolean, note: string) =>
+    send<CqiItemDetail>(`/cqi/${id}/review`, "POST", { effective, note }),
+  dropCqi: (id: string, reason: string) => send<CqiItemDetail>(`/cqi/${id}/drop`, "POST", { reason }),
+
+  meetings: () => json<MeetingSummary[]>("/meetings"),
+  meeting: (id: string) => json<MeetingDetail>(`/meetings/${id}`),
+  createMeeting: (body: MeetingInput) => send<MeetingDetail>("/meetings", "POST", body),
+  updateMeeting: (id: string, body: Partial<MeetingInput>) => send<MeetingDetail>(`/meetings/${id}`, "PATCH", body),
+  addDecision: (id: string, body: CqiItemInput) => send<MeetingDetail>(`/meetings/${id}/decisions`, "POST", body),
+  finalizeMeeting: (id: string, fileAsEvidence: boolean, criterionIds: string[]) =>
+    send<MeetingDetail>(`/meetings/${id}/finalize`, "POST", {
+      file_as_evidence: fileAsEvidence,
+      criterion_ids: criterionIds,
+    }),
 
   download: async (id: string, versionId?: string) => {
     const link = await json<{ url: string; filename: string }>(

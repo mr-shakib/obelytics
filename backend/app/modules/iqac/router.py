@@ -12,6 +12,7 @@ from app.core.dependencies import get_current_user, require_any_permission, requ
 from app.modules.iam.models import User
 from app.modules.iam.schemas import PermissionManifestResponse
 from app.modules.iqac.access import (
+    CQI_MANAGE,
     MANAGE,
     PLAN_APPROVE,
     PLAN_MANAGE,
@@ -21,6 +22,7 @@ from app.modules.iqac.access import (
     IqacAccess,
     access_for,
 )
+from app.modules.iqac.cqi_register import CqiRegisterService, MeetingService
 from app.modules.iqac.exceptions import IqacError
 from app.modules.iqac.models import QualityCriterion
 from app.modules.iqac.schemas import (
@@ -31,6 +33,16 @@ from app.modules.iqac.schemas import (
     ActivityProgress,
     ActivityResponse,
     ActivityUpdate,
+    CqiCounts,
+    CqiDrop,
+    CqiEvidenceUpdate,
+    CqiImplemented,
+    CqiItemCreate,
+    CqiItemDetail,
+    CqiItemResponse,
+    CqiItemUpdate,
+    CqiPlanInput,
+    CqiReview,
     CriterionCreate,
     CriterionUpdate,
     DepartmentOption,
@@ -46,7 +58,13 @@ from app.modules.iqac.schemas import (
     FrameworkDetail,
     FrameworkSummary,
     FrameworkUpdate,
+    GapCandidate,
     IqacMe,
+    MeetingCreate,
+    MeetingDetail,
+    MeetingFinalize,
+    MeetingSummary,
+    MeetingUpdate,
     Person,
     PlanCreate,
     PlanDetail,
@@ -63,7 +81,9 @@ from app.modules.iqac.workplan import WorkPlanService
 router = APIRouter(prefix="/iqac", tags=["IQAC"])
 
 # Anyone who works with IQAC evidence may read it; the gate for reading is any IQAC code.
-_read_gate = require_any_permission(READ, UPLOAD, VERIFY, MANAGE, PLAN_MANAGE, PLAN_APPROVE)
+_read_gate = require_any_permission(
+    READ, UPLOAD, VERIFY, MANAGE, PLAN_MANAGE, PLAN_APPROVE, CQI_MANAGE
+)
 _manage_gate = require_permission(MANAGE)
 
 
@@ -122,6 +142,7 @@ async def iqac_me(access: _Reader):
         can_upload=access.can_upload, can_review=access.can_review,
         can_manage_framework=access.can_manage_framework, department_id=access.department_id,
         can_manage_plan=access.can_manage_plan, can_approve_plan=access.can_approve_plan,
+        can_manage_cqi=access.can_manage_cqi,
     )
 
 
@@ -418,3 +439,123 @@ async def set_activity_evidence(
 async def criterion_activities(criterion_id: UUID, access: _Reader, db: _Db):
     """Work-plan activities (of plans not closed) that serve a criterion."""
     return await WorkPlanService(db).activities_for_criterion(access, criterion_id)
+
+
+# ── CQI register ──────────────────────────────────────────────────────────────
+
+_CqiStatus = Annotated[
+    str | None, Query(pattern="^(IDENTIFIED|PLANNED|IMPLEMENTED|CLOSED|DROPPED)$")
+]
+_CqiSource = Annotated[
+    str | None, Query(pattern="^(ATTAINMENT_GAP|MEETING|SURVEY|AUDIT|EXTERNAL_REVIEW|OTHER)$")
+]
+
+
+@router.get("/cqi", response_model=list[CqiItemResponse])
+async def list_cqi_items(
+    access: _Reader,
+    db: _Db,
+    item_status: Annotated[_CqiStatus, Query(alias="status")] = None,
+    source: _CqiSource = None,
+    department_id: UUID | None = None,
+    mine: bool = False,
+    overdue: bool = False,
+    open_only: bool = False,
+):
+    return await CqiRegisterService(db).list_items(
+        access, status=item_status, source=source, department_id=department_id, mine=mine,
+        overdue=overdue, open_only=open_only,
+    )
+
+
+@router.get("/cqi/counts", response_model=CqiCounts)
+async def cqi_counts(access: _Reader, db: _Db):
+    return await CqiRegisterService(db).counts(access)
+
+
+@router.get("/cqi/gap-candidates", response_model=list[GapCandidate])
+async def cqi_gap_candidates(access: _Reader, db: _Db):
+    """Program PO attainment gaps that no open register item addresses yet."""
+    return await CqiRegisterService(db).gap_candidates(access)
+
+
+@router.post("/cqi", response_model=CqiItemDetail, status_code=201)
+async def raise_cqi_item(data: CqiItemCreate, access: _Reader, db: _Db):
+    return await _call(CqiRegisterService(db).raise_item(access, data))
+
+
+@router.get("/cqi/{item_id}", response_model=CqiItemDetail)
+async def get_cqi_item(item_id: UUID, access: _Reader, db: _Db):
+    return await _call(CqiRegisterService(db).item_detail(access, item_id))
+
+
+@router.patch("/cqi/{item_id}", response_model=CqiItemDetail)
+async def update_cqi_item(item_id: UUID, data: CqiItemUpdate, access: _Reader, db: _Db):
+    return await _call(CqiRegisterService(db).update_item(access, item_id, data))
+
+
+@router.post("/cqi/{item_id}/plan", response_model=CqiItemDetail)
+async def plan_cqi_item(item_id: UUID, data: CqiPlanInput, access: _Reader, db: _Db):
+    """Record the root cause and the action (again, after a review found it not effective)."""
+    return await _call(CqiRegisterService(db).plan(
+        access, item_id, data.root_cause, data.action_plan, data.due_date
+    ))
+
+
+@router.put("/cqi/{item_id}/evidence", response_model=CqiItemDetail)
+async def set_cqi_evidence(item_id: UUID, data: CqiEvidenceUpdate, access: _Reader, db: _Db):
+    return await _call(CqiRegisterService(db).set_evidence(access, item_id, data.document_ids))
+
+
+@router.post("/cqi/{item_id}/implemented", response_model=CqiItemDetail)
+async def cqi_implemented(item_id: UUID, data: CqiImplemented, access: _Reader, db: _Db):
+    return await _call(CqiRegisterService(db).implemented(access, item_id, data.note))
+
+
+@router.post("/cqi/{item_id}/review", response_model=CqiItemDetail)
+async def review_cqi_item(item_id: UUID, data: CqiReview, access: _Reader, db: _Db):
+    """Effective: the item closes. Not effective: back to planning for another cycle."""
+    return await _call(CqiRegisterService(db).review(access, item_id, data.effective, data.note))
+
+
+@router.post("/cqi/{item_id}/drop", response_model=CqiItemDetail)
+async def drop_cqi_item(item_id: UUID, data: CqiDrop, access: _Reader, db: _Db):
+    return await _call(CqiRegisterService(db).drop(access, item_id, data.reason))
+
+
+# ── Meetings ──────────────────────────────────────────────────────────────────
+
+@router.get("/meetings", response_model=list[MeetingSummary])
+async def list_meetings(access: _Reader, db: _Db):
+    return await MeetingService(db).list_meetings(access)
+
+
+@router.post("/meetings", response_model=MeetingDetail, status_code=201)
+async def create_meeting(data: MeetingCreate, access: _Reader, db: _Db):
+    return await _call(MeetingService(db).create(access, data))
+
+
+@router.get("/meetings/{meeting_id}", response_model=MeetingDetail)
+async def get_meeting(meeting_id: UUID, access: _Reader, db: _Db):
+    return await _call(MeetingService(db).detail(access, meeting_id))
+
+
+@router.patch("/meetings/{meeting_id}", response_model=MeetingDetail)
+async def update_meeting(meeting_id: UUID, data: MeetingUpdate, access: _Reader, db: _Db):
+    return await _call(MeetingService(db).update(access, meeting_id, data))
+
+
+@router.post("/meetings/{meeting_id}/decisions", response_model=MeetingDetail, status_code=201)
+async def add_meeting_decision(
+    meeting_id: UUID, data: CqiItemCreate, access: _Reader, db: _Db
+):
+    """Record a decision: it becomes an item in the CQI register."""
+    return await _call(MeetingService(db).add_decision(access, meeting_id, data))
+
+
+@router.post("/meetings/{meeting_id}/finalize", response_model=MeetingDetail)
+async def finalize_meeting(meeting_id: UUID, data: MeetingFinalize, access: _Reader, db: _Db):
+    """Lock the minutes; optionally file them in the evidence vault as a PDF."""
+    return await _call(MeetingService(db).finalize(
+        access, meeting_id, data.file_as_evidence, data.criterion_ids
+    ))
