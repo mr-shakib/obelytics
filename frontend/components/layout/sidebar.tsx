@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react"
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
-import { Bot, CircleDot, ChevronLeft, ChevronRight, ChevronDown, Settings } from "lucide-react"
+import { Bot, ChevronLeft, ChevronRight, ChevronDown, Settings } from "lucide-react"
 import { useQueryClient } from "@tanstack/react-query"
 import type { QueryClient } from "@tanstack/react-query"
 import { cn } from "@/lib/utils"
@@ -26,6 +26,7 @@ import {
   type NavGroup,
   type NavItem,
 } from "@/lib/navigation"
+import { BrandLogo, BrandMark } from "@/components/shared/brand"
 
 function NavItemLink({
   item,
@@ -263,17 +264,9 @@ export function Sidebar() {
           collapsed ? "justify-center px-2" : "gap-3 px-4"
         )}
       >
-        <Link
-          href={homeHref}
-          className="flex size-9 shrink-0 items-center justify-center rounded-xl border-2 border-sidebar-primary text-sidebar-primary transition-colors hover:bg-sidebar-primary/10"
-        >
-          <CircleDot className="size-4" />
+        <Link href={homeHref} className="flex shrink-0 items-center" aria-label="OBELytics home">
+          {collapsed ? <BrandMark className="size-9" /> : <BrandLogo className="h-8" />}
         </Link>
-        {!collapsed && (
-          <span className="truncate text-[13px] font-bold tracking-tight text-sidebar-foreground">
-            Obelytics
-          </span>
-        )}
       </div>
 
       {/* ── Grouped navigation ── */}

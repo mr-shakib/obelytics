@@ -161,7 +161,7 @@ export function PublishingPanel({ docs, saving, onSave, onReset }: {
 
           <div className="space-y-1.5">
             <Label htmlFor="team-name">Team name (optional)</Label>
-            <Input id="team-name" value={teamName} onChange={(e) => setTeamName(e.target.value)} placeholder="e.g. Team Obelytics" maxLength={150} />
+            <Input id="team-name" value={teamName} onChange={(e) => setTeamName(e.target.value)} placeholder="e.g. Team OBELytics" maxLength={150} />
           </div>
 
           <div className="flex flex-wrap items-center gap-2 border-t pt-4">

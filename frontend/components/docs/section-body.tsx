@@ -27,7 +27,7 @@ function Demo({ section }: Props) {
         <div className="overflow-hidden rounded-2xl border bg-black shadow-sm print:hidden">
           <iframe
             src={embed}
-            title="Obelytics demo video"
+            title="OBELytics demo video"
             className="aspect-video w-full"
             loading="lazy"
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"

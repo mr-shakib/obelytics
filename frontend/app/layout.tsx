@@ -19,7 +19,7 @@ const hindSiliguri = Hind_Siliguri({
 })
 
 export const metadata: Metadata = {
-  title: { default: "Obelytics", template: "%s | Obelytics" },
+  title: { default: "OBELytics", template: "%s | OBELytics" },
   description: "OBE Accreditation Management Platform",
 }
 

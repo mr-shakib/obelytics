@@ -175,7 +175,7 @@ export function PublicSurveyClient({ token }: { token: string }) {
             )}
           </>
         )}
-        <p className="text-center text-xs text-muted-foreground">Collected by the Internal Quality Assurance Cell with Obelytics</p>
+        <p className="text-center text-xs text-muted-foreground">Collected by the Internal Quality Assurance Cell with OBELytics</p>
       </div>
     </main>
   )

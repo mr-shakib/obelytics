@@ -8,9 +8,9 @@ import { DocsPublicClient, type InitialDocs } from "./docs-public-client"
 export const metadata: Metadata = {
   title: "Docs — pitch deck, technical documentation and live system",
   description:
-    "Obelytics: AI-native outcome-based education and accreditation. The pitch deck, the technical documentation and a live view of the running system on one page.",
+    "OBELytics: AI-native outcome-based education and accreditation. The pitch deck, the technical documentation and a live view of the running system on one page.",
   openGraph: {
-    title: "Obelytics Docs",
+    title: "OBELytics Docs",
     description: "Turning academic outcomes into proven capabilities. Pitch deck, technical docs and live system view.",
     type: "website",
   },

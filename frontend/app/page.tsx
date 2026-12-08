@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react'
 import Link from 'next/link'
+import { BrandLogo } from "@/components/shared/brand"
 
 /* ────────────────────────────────────────────────────────────────────────────
    Landing concept: "The evidence ledger"
@@ -194,6 +195,7 @@ export default function LandingPage() {
           height: 68px;
         }
         .logo {
+          display: flex; align-items: center;
           font-size: 1.15rem; font-weight: 700; letter-spacing: -0.02em;
           color: var(--ink); text-decoration: none;
         }
@@ -470,7 +472,7 @@ export default function LandingPage() {
       {/* ── Nav ── */}
       <nav id="ledger-nav">
         <div className="wrap nav-inner">
-          <Link href="/" className="logo">Obelytics<b>.</b></Link>
+          <Link href="/" className="logo" aria-label="OBELytics home"><BrandLogo className="h-9" /></Link>
           <div className="nav-links">
             <a href="#workflow">Workflow</a>
             <a href="#platform">Platform</a>
@@ -492,7 +494,7 @@ export default function LandingPage() {
               Accreditation evidence, <em>computed</em> — not compiled.
             </h1>
             <p className="hero-copy">
-              Obelytics runs your entire OBE workflow — outcomes, mappings, marks,
+              OBELytics runs your entire OBE workflow — outcomes, mappings, marks,
               approvals, and attainment — in one system of record. When the
               accreditation visit comes, the evidence is already there.
             </p>
@@ -638,7 +640,7 @@ export default function LandingPage() {
             <p className="block-kicker">The people</p>
             <h2 className="block-title">Built close to the faculty room.</h2>
             <p className="block-sub">
-              Obelytics is built by people who have sat through the accreditation
+              OBELytics is built by people who have sat through the accreditation
               audits, the mapping workshops, and the result-submission deadlines.
             </p>
           </div>
@@ -672,7 +674,7 @@ export default function LandingPage() {
       {/* ── Footer ── */}
       <div className="wrap">
         <footer>
-          <span>© {new Date().getFullYear()} Obelytics — Outcome-Based Education Analytics</span>
+          <span>© {new Date().getFullYear()} OBELytics — Outcome-Based Education Analytics</span>
           <span style={{ display: 'flex', gap: '1.5rem' }}>
             <a href="#workflow">Workflow</a>
             <a href="#platform">Platform</a>

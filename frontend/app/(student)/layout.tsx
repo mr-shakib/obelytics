@@ -16,6 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { LanguageToggle } from "@/components/shared/language-toggle"
 import { useI18n } from "@/lib/i18n"
 import { FYDP_GUIDEBOOK_ENABLED } from "@/lib/features"
+import { BrandLogo } from "@/components/shared/brand"
 
 // "My FYDP" is hidden with the FYDP guidebook module (lib/features.ts).
 const STUDENT_NAV = ["/my-curriculum", "/my-courses", "/my-results", "/my-skills", "/my-fydp", "/my-profile"].filter(
@@ -63,7 +64,7 @@ export default function StudentLayout({ children }: { children: React.ReactNode 
       {/* Header */}
       <header className="border-b bg-background sticky top-0 z-40">
         <div className="max-w-5xl mx-auto px-4 h-14 flex items-center gap-3">
-          <span className="font-bold tracking-tight">Obelytics</span>
+          <BrandLogo className="h-7" />
           <div className="flex-1" />
           <LanguageToggle />
           <div className="flex items-center gap-2 text-sm text-muted-foreground">

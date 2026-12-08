@@ -74,7 +74,7 @@ function ReadinessForm({ group, policy, attemptId, attemptLabel, locked, saved }
         <CardTitle className="text-base">Pre-Defense readiness <span className="font-normal text-muted-foreground">· {attemptLabel}</span></CardTitle>
         <CardDescription>
           Recorded by the Pre-Defense board. Enter the similarity and AI-content figures from the university&apos;s
-          checking tool and link its report; Obelytics does not run the check itself.
+          checking tool and link its report; OBELytics does not run the check itself.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">

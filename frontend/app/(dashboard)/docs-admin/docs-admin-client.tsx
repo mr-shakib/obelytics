@@ -23,7 +23,7 @@ const KEY = ["docs", "admin"] as const
 /** Drafts shaped like the public page, for the Preview tab. */
 function asPreview(docs: AdminDocs): PublicDocs {
   return {
-    product: "Obelytics",
+    product: "OBELytics",
     team_name: docs.settings.team_name,
     visibility: docs.visibility,
     team: docs.team,

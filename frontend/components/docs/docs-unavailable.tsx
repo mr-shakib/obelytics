@@ -10,7 +10,7 @@ export function DocsUnavailable({ visibility }: { visibility: Visibility | null 
     <main className="flex min-h-screen items-center justify-center bg-background px-4">
       <div className="w-full max-w-md rounded-2xl border bg-card p-8 text-center shadow-sm">
         {/* eslint-disable-next-line @next/next/no-img-element -- small static SVG */}
-        <img src="/brand/obelytics-mark.svg" alt="Obelytics" width={40} height={40} className="mx-auto size-10" />
+        <img src="/brand/obelytics-mark.svg" alt="OBELytics" width={40} height={40} className="mx-auto size-10" />
         <div className="mx-auto mt-6 flex size-10 items-center justify-center rounded-full bg-muted">
           <Icon className="size-5 text-muted-foreground" aria-hidden />
         </div>
