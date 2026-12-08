@@ -2,6 +2,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -22,6 +23,8 @@ from app.modules.assessment.schemas import (
     CourseEndReportResponse,
     CourseEndReportSubmit,
     PublicStudentResults,
+    StudentCourseEnrollment,
+    StudentCurriculum,
     StudentResultsBundle,
     EnrollmentBulkCreate,
     EnrollmentBulkResponse,
@@ -59,6 +62,10 @@ from app.modules.assessment.fydp_import_service import (
     ConfigureScope,
     FydpMarksImportService,
 )
+from app.modules.assessment.models import Student
+from app.modules.assessment.student_portal import student_courses, student_curriculum
+from app.modules.workforce.schemas import StudentSkillsResponse
+from app.modules.workforce.service import skills_for_student
 from app.modules.assessment.service import (
     AssessmentService,
     CourseEndReportService,
@@ -152,7 +159,74 @@ async def public_student_results_pdf(
     )
 
 
+async def _public_student(uid: str, db: AsyncSession) -> Student:
+    student = await MarksheetService(db).find_student_by_uid(uid.strip())
+    if student is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No student found with that ID. Please check and try again.",
+        )
+    return student
+
+
+@router.get("/public/student-courses", response_model=list[StudentCourseEnrollment])
+async def public_student_courses(
+    uid: Annotated[str, Query(description="Student ID number")],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """The courses a student is enrolled in, looked up by student ID. No authentication:
+    the same page a signed-in student sees under My Courses."""
+    return await student_courses(db, await _public_student(uid, db))
+
+
+@router.get("/public/student-curriculum", response_model=StudentCurriculum | None)
+async def public_student_curriculum(
+    uid: Annotated[str, Query(description="Student ID number")],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """The curriculum of a student's batch, looked up by student ID. No authentication."""
+    return await student_curriculum(db, await _public_student(uid, db))
+
+
+@router.get("/public/student-skills", response_model=StudentSkillsResponse)
+async def public_student_skills(
+    uid: Annotated[str, Query(description="Student ID number")],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """A student's published results set against the skills employers ask for, looked up
+    by student ID. No authentication; computed in code, no model is called."""
+    return await skills_for_student(db, await _public_student(uid, db))
+
+
 # ── Students ──────────────────────────────────────────────────────────────────
+
+async def _linked_student(user: User, db: AsyncSession) -> Student | None:
+    if user.linked_student_id is None:
+        return None
+    return await db.scalar(select(Student).where(
+        Student.id == user.linked_student_id, Student.organization_id == user.organization_id,
+    ))
+
+
+@router.get("/students/me/courses", response_model=list[StudentCourseEnrollment])
+async def get_my_courses(
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """The signed-in student's enrolled courses, newest term first."""
+    student = await _linked_student(current_user, db)
+    return await student_courses(db, student) if student else []
+
+
+@router.get("/students/me/curriculum", response_model=StudentCurriculum | None)
+async def get_my_curriculum(
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """The curriculum of the signed-in student's batch."""
+    student = await _linked_student(current_user, db)
+    return await student_curriculum(db, student) if student else None
+
 
 @router.get("/students/me/results", response_model=StudentResultsBundle)
 async def get_my_results(

@@ -1,7 +1,6 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import { useQuery } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { Download, Loader2 } from "lucide-react"
 import {
@@ -14,7 +13,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { apiClient } from "@/lib/api/client"
+import { useStudentData, useStudentReport } from "@/lib/student-data"
 import { CATEGORICAL_COLORS, STATUS_GOOD } from "@/lib/result-colors"
 import { cn } from "@/lib/utils"
 import { useI18n } from "@/lib/i18n"
@@ -496,29 +495,21 @@ export function MyResultsClient() {
   const tr = t.student.results
   const [selectedPo, setSelectedPo] = useState("")
   const [downloading, setDownloading] = useState(false)
-  const { data, isLoading } = useQuery({
-    queryKey: ["student", "results"],
-    queryFn: async () => {
-      const { data } = await apiClient.GET("/students/me/results" as never)
-      return (data as unknown) as ResultsBundle
-    },
-  })
+  const { data, isLoading } = useStudentData<ResultsBundle>("results")
+  const report = useStudentReport()
 
   async function downloadReport() {
     setDownloading(true)
     try {
-      const { data: blob, error } = await apiClient.GET(
-        "/students/me/results/pdf" as never,
-        { parseAs: "blob" } as never
-      )
-      if (error || !blob) {
+      const blob = await report.fetch()
+      if (!blob) {
         toast.error(tr.downloadFailed)
         return
       }
-      const url = URL.createObjectURL(blob as Blob)
+      const url = URL.createObjectURL(blob)
       const a = document.createElement("a")
       a.href = url
-      a.download = "PO_Attainment_Report.pdf"
+      a.download = report.fileName
       document.body.appendChild(a)
       a.click()
       document.body.removeChild(a)

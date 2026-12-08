@@ -298,6 +298,8 @@ class PublicStudentResults(BaseModel):
 
     student_id_number: str
     full_name: str
+    program_name: str | None = None
+    batch_name: str | None = None
     results: list[StudentCourseResult] = Field(default_factory=list)
     program_outcomes: list[ProgramOutcomeSummary] = Field(default_factory=list)
 
@@ -565,3 +567,43 @@ class FydpImportResult(BaseModel):
     students: int
     sections: list[str]
     set_up_columns: bool
+
+
+class StudentCourseAssessment(BaseModel):
+    title: str
+    type: str
+    total_marks: float
+    weightage: float
+
+
+class StudentCourseEnrollment(BaseModel):
+    """A section the student is enrolled in, as the student sees it."""
+
+    id: UUID
+    course_code: str
+    course_title: str
+    credits: float
+    section: str
+    faculty_name: str
+    term_name: str
+    status: str
+    assessments: list[StudentCourseAssessment] = Field(default_factory=list)
+
+
+class StudentCurriculumCourse(BaseModel):
+    code: str
+    title: str
+    credits: float
+    term: int | None  # None: the curriculum's elective pool
+    type: str
+    is_elective: bool
+
+
+class StudentCurriculum(BaseModel):
+    """The curriculum of the student's batch."""
+
+    program_name: str
+    curriculum_name: str
+    version: str
+    effective_year: int
+    courses: list[StudentCurriculumCourse] = Field(default_factory=list)

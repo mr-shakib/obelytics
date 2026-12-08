@@ -1,12 +1,12 @@
 "use client"
 
-import { useQuery } from "@tanstack/react-query"
 import { CircleCheck, CircleDashed, Hourglass } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
-import { type StudentSkill, workforceApi } from "@/lib/api/workforce"
+import { type StudentSkill, type StudentSkills } from "@/lib/api/workforce"
+import { useStudentData } from "@/lib/student-data"
 import { useI18n } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
 
@@ -33,7 +33,7 @@ const STATUS = {
 export function MySkillsClient() {
   const { t, locale } = useI18n()
   const ts = t.student.skills
-  const { data, isLoading } = useQuery({ queryKey: ["student", "skills"], queryFn: workforceApi.mySkills })
+  const { data, isLoading } = useStudentData<StudentSkills>("skills")
 
   if (isLoading) {
     return (

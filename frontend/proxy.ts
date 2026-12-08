@@ -5,8 +5,8 @@ const STUDENT_ROUTES = ["/my-curriculum", "/my-courses", "/my-results", "/my-ski
 const PUBLIC_PATHS = ["/_next", "/favicon.ico", "/api/auth/", "/brand/"]
 // /docs decides its own visibility (admin switch + schedule), so it is never behind login.
 const PUBLIC_ROUTES = ["/", "/result", "/docs"]
-// Anonymous stakeholder surveys, answered through a shared link or QR code.
-const PUBLIC_PREFIXES = ["/survey/"]
+// Anonymous stakeholder surveys (shared link or QR code) and a student's pages by student ID.
+const PUBLIC_PREFIXES = ["/survey/", "/result/"]
 
 export function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl

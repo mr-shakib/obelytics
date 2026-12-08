@@ -198,37 +198,14 @@ class WorkforceService:
     async def student_skills(self, student_id: UUID, top_n: int = 10) -> StudentSkillsResponse:
         """The student's own published CO results set against the program's latest
         market analysis. Pure computation: no model sees the student's data."""
-        from app.modules.assessment.service import MarksheetService
-
-        empty = StudentSkillsResponse(
-            analysis_date=None, posting_count=0, skills=[],
-            summary=StudentSkillsSummary(verified=0, developing=0, not_yet=0, top_n=0, top_verified=0),
-        )
         student = (await self.db.execute(
             select(Student).where(and_(
                 Student.id == student_id, Student.organization_id == self.user.organization_id,
             ))
         )).scalar_one_or_none()
         if student is None:
-            return empty
-        curriculum_id = None
-        if student.batch_id:
-            curriculum_id = (await self.db.execute(
-                select(Batch.curriculum_id).where(Batch.id == student.batch_id)
-            )).scalar_one_or_none()
-        query = select(MarketAnalysis).where(MarketAnalysis.organization_id == self.user.organization_id)
-        if curriculum_id:
-            query = query.where(MarketAnalysis.curriculum_id == curriculum_id)
-        elif student.program_id:
-            query = query.where(MarketAnalysis.program_id == student.program_id)
-        else:
-            return empty
-        row = (await self.db.execute(query.order_by(MarketAnalysis.created_at.desc()).limit(1))).scalar_one_or_none()
-        if row is None:
-            return empty
-
-        results = await MarksheetService(self.db).get_results_for_student(student.id, self.user.organization_id)
-        return build_student_skills(row.result.get("skills", []), results, row.posting_count, row.created_at, top_n)
+            return _empty_skills()
+        return await skills_for_student(self.db, student, top_n)
 
     async def _read_skills(self, gateway: AIGateway, posting: MarketPosting) -> None:
         completion = await gateway.complete_json(
@@ -418,4 +395,45 @@ def _response(row: MarketAnalysis) -> AnalysisResponse:
         model=row.model,
         prompt_version=row.prompt_version,
         created_at=row.created_at,
+    )
+
+
+def _empty_skills() -> StudentSkillsResponse:
+    return StudentSkillsResponse(
+        analysis_date=None, posting_count=0, skills=[],
+        summary=StudentSkillsSummary(verified=0, developing=0, not_yet=0, top_n=0, top_verified=0),
+    )
+
+
+async def skills_for_student(
+    db: AsyncSession, student: Student, top_n: int = 10,
+) -> StudentSkillsResponse:
+    """A student's published CO results set against their program's latest market analysis.
+    Used by the signed-in portal and the public lookup by student ID. Pure computation:
+    no model sees the student's data."""
+    from app.modules.assessment.service import MarksheetService
+
+    curriculum_id = None
+    if student.batch_id:
+        curriculum_id = (await db.execute(
+            select(Batch.curriculum_id).where(Batch.id == student.batch_id)
+        )).scalar_one_or_none()
+    query = select(MarketAnalysis).where(MarketAnalysis.organization_id == student.organization_id)
+    if curriculum_id:
+        query = query.where(MarketAnalysis.curriculum_id == curriculum_id)
+    elif student.program_id:
+        query = query.where(MarketAnalysis.program_id == student.program_id)
+    else:
+        return _empty_skills()
+    row = (await db.execute(
+        query.order_by(MarketAnalysis.created_at.desc()).limit(1)
+    )).scalar_one_or_none()
+    if row is None:
+        return _empty_skills()
+
+    results = await MarksheetService(db).get_results_for_student(
+        student.id, student.organization_id,
+    )
+    return build_student_skills(
+        row.result.get("skills", []), results, row.posting_count, row.created_at, top_n,
     )

@@ -1,12 +1,11 @@
 "use client"
 
-import { useQuery } from "@tanstack/react-query"
 import { Users, ClipboardList } from "lucide-react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { StatusBadge } from "@/components/shared/status-badge"
-import { apiClient } from "@/lib/api/client"
+import { useStudentData } from "@/lib/student-data"
 import { useI18n } from "@/lib/i18n"
 
 interface Enrollment {
@@ -24,13 +23,7 @@ interface Enrollment {
 export function MyCoursesClient() {
   const { t } = useI18n()
   const tc = t.student.courses
-  const { data, isLoading } = useQuery({
-    queryKey: ["student", "courses"],
-    queryFn: async () => {
-      const { data } = await apiClient.GET("/assessment/students/me/enrollments" as never)
-      return (data as unknown) as Enrollment[]
-    },
-  })
+  const { data, isLoading } = useStudentData<Enrollment[]>("courses")
 
   if (isLoading) {
     return (
@@ -58,7 +51,9 @@ export function MyCoursesClient() {
               <StatusBadge status={enrollment.status} />
             </div>
             <div className="flex items-center gap-4 text-xs text-muted-foreground mt-2">
-              <span className="flex items-center gap-1"><Users className="h-3 w-3" />{enrollment.faculty_name}</span>
+              {enrollment.faculty_name && (
+                <span className="flex items-center gap-1"><Users className="h-3 w-3" />{enrollment.faculty_name}</span>
+              )}
               <span>{enrollment.term_name}</span>
             </div>
           </CardHeader>
