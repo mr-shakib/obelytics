@@ -4,7 +4,7 @@ from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, computed_field, field_validator
+from pydantic import BaseModel, Field, computed_field, field_validator, model_validator
 
 
 # ── Curriculum ────────────────────────────────────────────────────────────────
@@ -51,6 +51,13 @@ class CurriculumTermDefinitionCreate(BaseModel):
     term_number: int = Field(ge=1, le=20)
     name: str = Field(min_length=1, max_length=100)
     total_credit_hours: int | None = Field(default=None, ge=0)
+    elective_slots: int = Field(default=0, ge=0, le=10)
+
+
+class CurriculumTermDefinitionUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    total_credit_hours: int | None = Field(default=None, ge=0)
+    elective_slots: int | None = Field(default=None, ge=0, le=10)
 
 
 class CurriculumTermDefinitionResponse(BaseModel):
@@ -59,6 +66,7 @@ class CurriculumTermDefinitionResponse(BaseModel):
     term_number: int
     name: str
     total_credit_hours: int | None
+    elective_slots: int
     created_at: datetime
 
     model_config = {"from_attributes": True}
@@ -337,15 +345,35 @@ class CourseSlotCreate(BaseModel):
     # Supplied via the URL path (`/curricula/{curriculum_id}/course-slots`) and
     # injected server-side — optional here so clients don't have to repeat it.
     curriculum_id: UUID | None = None
-    curriculum_term_definition_id: UUID
+    # Leave empty for an elective that goes to the curriculum's elective pool.
+    curriculum_term_definition_id: UUID | None = None
     course_id: UUID
     is_elective: bool = False
+
+    @model_validator(mode="after")
+    def _core_course_needs_a_semester(self):
+        if not self.is_elective and self.curriculum_term_definition_id is None:
+            raise ValueError("A core course needs a semester; only electives can go to the pool.")
+        return self
+
+
+class CourseSlotUpdate(BaseModel):
+    """Move a course: to a semester, or (electives only) to the elective pool."""
+
+    curriculum_term_definition_id: UUID | None = None
+    is_elective: bool
+
+    @model_validator(mode="after")
+    def _core_course_needs_a_semester(self):
+        if not self.is_elective and self.curriculum_term_definition_id is None:
+            raise ValueError("A core course needs a semester; only electives can go to the pool.")
+        return self
 
 
 class CourseSlotResponse(BaseModel):
     id: UUID
     curriculum_id: UUID
-    curriculum_term_definition_id: UUID
+    curriculum_term_definition_id: UUID | None
     course_id: UUID
     is_elective: bool
     created_at: datetime
@@ -433,7 +461,11 @@ class SectionOfferingInfo(BaseModel):
 
 class BatchTermOfferingCourse(BaseModel):
     course_id: UUID
-    curriculum_term_definition_id: UUID
+    curriculum_term_definition_id: UUID | None
+    # CORE: in this semester of the curriculum. ELECTIVE: from the elective pool (or an
+    # elective placed in this semester). OTHER: offered to the batch this term although the
+    # curriculum puts it in another semester (a retake or a course taken early or late).
+    placement: Literal["CORE", "ELECTIVE", "OTHER"] = "CORE"
     code: str
     title: str
     credits: float
@@ -464,6 +496,7 @@ class BatchSemesterPlanItem(BaseModel):
     start_date: date
     end_date: date
     status: str
+    elective_slots: int = 0
     total_credits: float
     courses: list[BatchSemesterCourse]
 

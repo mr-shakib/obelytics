@@ -35,23 +35,39 @@ function sectionLabel(section: AuditableSection) {
 export function IntegrityClient({ initialSectionId = null }: { initialSectionId?: string | null }) {
   const { t } = useI18n()
   const canManage = usePermission("integrity.manage")
+  // The paper check and improvement plans are the module leader's; section teachers only enter marks.
+  const canRead = usePermission("integrity.read")
   const [chosenSectionId, setChosenSectionId] = useState<string | null>(initialSectionId)
   const [examType, setExamType] = useState<ExamType>("FINAL")
 
   const { data: sections = [], isLoading: sectionsLoading } = useQuery({
     queryKey: queryKeys.integrity.sections,
     queryFn: integrityApi.sections,
+    enabled: canRead,
   })
   const sectionId = chosenSectionId ?? sections[0]?.id ?? null
 
   const { data: overview, isLoading: overviewLoading } = useQuery({
     queryKey: queryKeys.integrity.overview(sectionId ?? "", examType),
     queryFn: () => integrityApi.overview(sectionId as string, examType),
-    enabled: sectionId !== null,
+    enabled: canRead && sectionId !== null,
     // Reading and auditing run in the background; follow them until they finish.
     refetchInterval: (query) => (isJobActive(query.state.data?.job) ? 2000 : false),
   })
   useJobNotifications(overview?.job, sectionId, t)
+
+  if (!canRead) {
+    return (
+      <div className="max-w-6xl space-y-6">
+        <PageHeader title={t.integrity.title} description={t.integrity.description} />
+        <Card>
+          <CardContent className="py-10 text-center text-sm text-muted-foreground">
+            {t.integrity.moduleLeadersOnly}
+          </CardContent>
+        </Card>
+      </div>
+    )
+  }
 
   return (
     <div className="max-w-6xl space-y-6">

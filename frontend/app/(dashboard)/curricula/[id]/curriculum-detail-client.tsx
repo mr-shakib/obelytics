@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
+import { Badge } from "@/components/ui/badge"
 import {
   Dialog,
   DialogContent,
@@ -60,13 +61,19 @@ type TermDefinition = {
   term_number: number
   name: string
   total_credit_hours: number | null
+  /** How many electives (from the elective pool) students take this semester. */
+  elective_slots: number
 }
 
 type CourseSlot = {
   id: string
-  curriculum_term_definition_id: string
+  /** null: an elective in the curriculum's elective pool. */
+  curriculum_term_definition_id: string | null
   course_id: string
+  is_elective: boolean
 }
+
+const ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"]
 
 type Course = {
   id: string
@@ -89,10 +96,16 @@ const addTermSchema = z.object({
 })
 type AddTermValues = z.infer<typeof addTermSchema>
 
-const addCourseSlotSchema = z.object({
-  curriculum_term_definition_id: z.string().min(1, "Semester is required"),
-  course_id: z.string().min(1, "Course is required"),
-})
+const addCourseSlotSchema = z
+  .object({
+    kind: z.enum(["CORE", "ELECTIVE"]),
+    curriculum_term_definition_id: z.string().optional(),
+    course_id: z.string().min(1, "Course is required"),
+  })
+  .refine((v) => v.kind === "ELECTIVE" || !!v.curriculum_term_definition_id, {
+    path: ["curriculum_term_definition_id"],
+    message: "A core course needs a semester",
+  })
 type AddCourseSlotValues = z.infer<typeof addCourseSlotSchema>
 
 interface Props {
@@ -169,17 +182,49 @@ export function CurriculumDetailClient({ id }: Props) {
 
   // A semester's credit hours come from the courses placed into it — sum them up
   // rather than relying on the (usually unset) `total_credit_hours` field.
+  // Electives count through the semester's elective slots, not the pool's courses.
   const creditsByTermId = slots.reduce<Record<string, number>>((acc, slot) => {
-    const credits = courseById[slot.course_id]?.credits ?? 0
-    acc[slot.curriculum_term_definition_id] = (acc[slot.curriculum_term_definition_id] ?? 0) + credits
+    const key = slot.curriculum_term_definition_id
+    if (!key || slot.is_elective) return acc
+    acc[key] = (acc[key] ?? 0) + (courseById[slot.course_id]?.credits ?? 0)
     return acc
   }, {})
 
   const slotsByTermId = slots.reduce<Record<string, CourseSlot[]>>((acc, slot) => {
     const key = slot.curriculum_term_definition_id
+    if (!key) return acc
     acc[key] = acc[key] ? [...acc[key], slot] : [slot]
     return acc
   }, {})
+  const poolSlots = slots
+    .filter((slot) => slot.is_elective)
+    .sort((a, b) => (courseById[a.course_id]?.code ?? "").localeCompare(courseById[b.course_id]?.code ?? ""))
+  const totalElectiveSlots = terms.reduce((n, t) => n + (t.elective_slots ?? 0), 0)
+
+  const termMutation = useMutation({
+    mutationFn: async ({ termId, electiveSlots }: { termId: string; electiveSlots: number }) => {
+      const { error } = await apiClient.PATCH(`/curricula/${id}/terms/${termId}` as never, {
+        body: { elective_slots: electiveSlots },
+      } as never) as { error?: unknown }
+      if (error) throw new Error("save_failed")
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.curricula.terms(id) }),
+    onError: () => toast.error("Failed to update the semester"),
+  })
+
+  const moveSlotMutation = useMutation({
+    mutationFn: async (slot: CourseSlot) => {
+      const { error } = await apiClient.PATCH(`/curricula/${id}/course-slots/${slot.id}` as never, {
+        body: { is_elective: true, curriculum_term_definition_id: null },
+      } as never) as { error?: unknown }
+      if (error) throw new Error("save_failed")
+    },
+    onSuccess: () => {
+      toast.success("Moved to the elective pool")
+      qc.invalidateQueries({ queryKey: queryKeys.curricula.courseSlots(id) })
+    },
+    onError: () => toast.error("Failed to move the course"),
+  })
 
   const termColumns: ColumnDef<TermDefinition>[] = [
     { accessorKey: "term_number", header: "#" },
@@ -190,6 +235,31 @@ export function CurriculumDetailClient({ id }: Props) {
       cell: ({ row }) => {
         const computed = creditsByTermId[row.original.id] ?? 0
         return computed > 0 ? computed : (row.original.total_credit_hours ?? "—")
+      },
+    },
+    {
+      id: "elective_slots",
+      header: "Electives",
+      cell: ({ row }) => {
+        const term = row.original
+        const value = term.elective_slots ?? 0
+        return (
+          <PermissionGate permission="curriculum.update" fallback={<span>{value || "—"}</span>}>
+            <Input
+              type="number"
+              min={0}
+              max={10}
+              aria-label={`Electives in ${term.name}`}
+              title="How many electives students take this semester, from the elective pool"
+              className="h-8 w-16"
+              defaultValue={value}
+              onBlur={(event) => {
+                const next = Math.max(0, Math.min(10, Number(event.target.value) || 0))
+                if (next !== value) termMutation.mutate({ termId: term.id, electiveSlots: next })
+              }}
+            />
+          </PermissionGate>
+        )
       },
     },
   ]
@@ -209,6 +279,31 @@ export function CurriculumDetailClient({ id }: Props) {
       id: "credits",
       header: "Credits",
       cell: ({ row }) => courseById[row.original.course_id]?.credits ?? "—",
+    },
+  ]
+
+  // An elective an older curriculum placed in a semester can be moved to the pool.
+  const termSlotColumns: ColumnDef<CourseSlot>[] = [
+    ...slotColumns,
+    {
+      id: "kind",
+      header: "",
+      cell: ({ row }) =>
+        row.original.is_elective ? (
+          <div className="flex items-center justify-end gap-2">
+            <Badge variant="outline" className="text-xs">Elective</Badge>
+            <PermissionGate permission="curriculum.update">
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={moveSlotMutation.isPending}
+                onClick={() => moveSlotMutation.mutate(row.original)}
+              >
+                Move to pool
+              </Button>
+            </PermissionGate>
+          </div>
+        ) : null,
     },
   ]
 
@@ -273,17 +368,24 @@ export function CurriculumDetailClient({ id }: Props) {
 
   const [selTermId, setSelTermId] = useState("")
   const [selCourseId, setSelCourseId] = useState("")
-  const addSlotForm = useForm<AddCourseSlotValues>({ resolver: zodResolver(addCourseSlotSchema) })
+  const [selKind, setSelKind] = useState<"CORE" | "ELECTIVE">("CORE")
+  const addSlotForm = useForm<AddCourseSlotValues>({
+    resolver: zodResolver(addCourseSlotSchema),
+    defaultValues: { kind: "CORE" },
+  })
 
   const addSlotMutation = useMutation({
     mutationFn: async (values: AddCourseSlotValues) => {
-      await apiClient.POST(`/curricula/${id}/course-slots` as never, {
+      const elective = values.kind === "ELECTIVE"
+      const { error } = await apiClient.POST(`/curricula/${id}/course-slots` as never, {
         body: {
-          curriculum_term_definition_id: values.curriculum_term_definition_id,
+          // An elective goes to the elective pool; semesters say how many electives they have.
+          curriculum_term_definition_id: elective ? null : values.curriculum_term_definition_id,
           course_id: values.course_id,
-          is_elective: false,
+          is_elective: elective,
         },
-      } as never)
+      } as never) as { error?: unknown }
+      if (error) throw new Error("save_failed")
     },
     onSuccess: () => {
       toast.success("Course added to curriculum")
@@ -291,7 +393,8 @@ export function CurriculumDetailClient({ id }: Props) {
       setAddSlotOpen(false)
       setSelTermId("")
       setSelCourseId("")
-      addSlotForm.reset()
+      setSelKind("CORE")
+      addSlotForm.reset({ kind: "CORE" })
     },
     onError: () => toast.error("Failed to add course"),
   })
@@ -584,6 +687,35 @@ export function CurriculumDetailClient({ id }: Props) {
                       className="space-y-4 py-2"
                     >
                       <div className="space-y-2">
+                        <Label>Type</Label>
+                        <Select
+                          value={selKind}
+                          onValueChange={(v) => {
+                            if (v == null) return
+                            const kind = v as "CORE" | "ELECTIVE"
+                            setSelKind(kind)
+                            addSlotForm.setValue("kind", kind, { shouldValidate: true })
+                          }}
+                        >
+                          <SelectTrigger className="w-full">
+                            <SelectValue>
+                              {selKind === "ELECTIVE" ? "Elective — goes to the elective pool" : "Core course — in a semester"}
+                            </SelectValue>
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="CORE">Core course — in a semester</SelectItem>
+                            <SelectItem value="ELECTIVE">Elective — goes to the elective pool</SelectItem>
+                          </SelectContent>
+                        </Select>
+                        {selKind === "ELECTIVE" && (
+                          <p className="text-xs text-muted-foreground">
+                            Electives are listed once, in the pool. Set how many electives each semester has in the
+                            Semesters table; a batch is offered electives from the pool in those semesters.
+                          </p>
+                        )}
+                      </div>
+                      {selKind === "CORE" && (
+                      <div className="space-y-2">
                         <Label>Semester</Label>
                         <Select
                           value={selTermId}
@@ -608,6 +740,7 @@ export function CurriculumDetailClient({ id }: Props) {
                           </p>
                         )}
                       </div>
+                      )}
                       <div className="space-y-2">
                         <Label>Course</Label>
                         <Select
@@ -669,11 +802,17 @@ export function CurriculumDetailClient({ id }: Props) {
               ) : slots.length === 0 ? (
                 <p className="text-sm text-muted-foreground">No courses in this curriculum yet.</p>
               ) : (
-                sortedTerms
-                  .filter((term) => (slotsByTermId[term.id] ?? []).length > 0)
+                <>
+                {sortedTerms
+                  .filter((term) => (slotsByTermId[term.id] ?? []).length > 0 || (term.elective_slots ?? 0) > 0)
                   .map((term) => {
                     const termSlots = slotsByTermId[term.id] ?? []
+                    const coreCount = termSlots.filter((slot) => !slot.is_elective).length
                     const termCredits = creditsByTermId[term.id] ?? 0
+                    const electives = term.elective_slots ?? 0
+                    const firstElective = sortedTerms
+                      .filter((t) => t.term_number < term.term_number)
+                      .reduce((n, t) => n + (t.elective_slots ?? 0), 0)
                     return (
                       <Card key={term.id} className="border-muted shadow-none">
                         <CardHeader className="py-3">
@@ -682,17 +821,53 @@ export function CurriculumDetailClient({ id }: Props) {
                               {term.term_number}. {term.name}
                             </CardTitle>
                             <span className="text-xs text-muted-foreground whitespace-nowrap">
-                              {termSlots.length} course{termSlots.length === 1 ? "" : "s"}
+                              {coreCount} course{coreCount === 1 ? "" : "s"}
+                              {electives > 0 ? ` + ${electives} elective${electives === 1 ? "" : "s"}` : ""}
                               {termCredits > 0 ? ` · ${termCredits} credit hours` : ""}
                             </span>
                           </div>
                         </CardHeader>
-                        <CardContent className="pt-0">
-                          <DataTable columns={slotColumns} data={termSlots} />
+                        <CardContent className="pt-0 space-y-2">
+                          {termSlots.length > 0 && <DataTable columns={termSlotColumns} data={termSlots} />}
+                          {electives > 0 && (
+                            <div className="flex flex-wrap items-center gap-2 rounded-md border border-dashed px-3 py-2 text-sm">
+                              {Array.from({ length: electives }, (_, i) => (
+                                <Badge key={i} variant="secondary">
+                                  Elective {ROMAN[firstElective + i] ?? firstElective + i + 1}
+                                </Badge>
+                              ))}
+                              <span className="text-muted-foreground">chosen from the elective pool</span>
+                            </div>
+                          )}
                         </CardContent>
                       </Card>
                     )
-                  })
+                  })}
+                {poolSlots.length > 0 && (
+                  <Card className="border-muted shadow-none">
+                    <CardHeader className="py-3">
+                      <div className="flex items-center justify-between gap-4">
+                        <CardTitle className="text-sm font-semibold">Elective pool</CardTitle>
+                        <span className="text-xs text-muted-foreground whitespace-nowrap">
+                          {poolSlots.length} elective{poolSlots.length === 1 ? "" : "s"} · students take{" "}
+                          {totalElectiveSlots} in total
+                        </span>
+                      </div>
+                      <CardDescription>
+                        Offered to a batch in any semester that has elective slots.
+                        {poolSlots.some((slot) => slot.curriculum_term_definition_id) &&
+                          " Some are still placed in a semester above; move them here with \"Move to pool\"."}
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="pt-0">
+                      <DataTable
+                        columns={slotColumns}
+                        data={poolSlots.filter((slot) => !slot.curriculum_term_definition_id)}
+                      />
+                    </CardContent>
+                  </Card>
+                )}
+                </>
               )}
             </CardContent>
           </Card>

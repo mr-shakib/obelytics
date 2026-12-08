@@ -1,3 +1,4 @@
+from collections import Counter
 from datetime import datetime, timezone
 from uuid import UUID
 
@@ -5,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.obe.exceptions import (
+    COMappedToSeveralPOsError,
     CONotFoundError,
     MappingSetNotFoundError,
     MissionArchivedError,
@@ -483,6 +485,11 @@ class MappingSetService:
         ms = await self._repo.get_by_id(set_id, org_id)
         if ms is None:
             raise MappingSetNotFoundError()
+        # One PO per CO: the whole set is replaced, so a CO listed twice is refused.
+        counts = Counter(e.course_outcome_id for e in entries)
+        repeated = sorted(str(co_id) for co_id, n in counts.items() if n > 1)
+        if repeated:
+            raise COMappedToSeveralPOsError(repeated)
         await self._entry_repo.delete_by_set(set_id)
         results = []
         for e in entries:

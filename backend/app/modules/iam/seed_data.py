@@ -191,7 +191,6 @@ ROLES: list[dict] = [
             "result.submit", "result.read.section",
             "attainment.read",
             "cqi.read",
-            "integrity.read", "integrity.manage",
             "approval.inbox.read",
             "fydp.evaluate",
             "notification.read.own",

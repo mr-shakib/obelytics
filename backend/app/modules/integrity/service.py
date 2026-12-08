@@ -14,7 +14,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import exists, or_, select, update
+from sqlalchemy import exists, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -28,7 +28,6 @@ from app.modules.curriculum.models import (
     Batch,
     Course,
     Curriculum,
-    FacultyAssignment,
     ModuleLeaderAssignment,
     Section,
     SectionOffering,
@@ -101,20 +100,16 @@ _STALE_AFTER = timedelta(seconds=settings.INTEGRITY_JOB_TIMEOUT_SECONDS + 120)
 _STALE_ERROR = "This stopped without finishing (the server restarted or timed out). Try again."
 
 
-def _taught_or_led_by(user_id: UUID):
-    teaches = exists().where(
-        FacultyAssignment.section_offering_id == SectionOffering.id,
-        FacultyAssignment.user_id == user_id,
-        FacultyAssignment.removed_at.is_(None),
-    )
-    leads = exists().where(
+def _led_by(user_id: UUID):
+    """Sections of a course the user leads for that batch and term. The paper check and
+    improvement plans are the module leader's work; section teachers only enter marks."""
+    return exists().where(
         ModuleLeaderAssignment.batch_id == SectionOffering.batch_id,
         ModuleLeaderAssignment.academic_term_id == SectionOffering.academic_term_id,
         ModuleLeaderAssignment.course_id == SectionOffering.course_id,
         ModuleLeaderAssignment.user_id == user_id,
         ModuleLeaderAssignment.removed_at.is_(None),
     )
-    return or_(teaches, leads)
 
 
 def _now() -> datetime:
@@ -166,7 +161,7 @@ class IntegrityService:
         if not self._is_org_wide(manifest):
             allowed = await self._session.scalar(
                 select(SectionOffering.id).where(
-                    SectionOffering.id == offering.id, _taught_or_led_by(user.id)
+                    SectionOffering.id == offering.id, _led_by(user.id)
                 )
             )
             if allowed is None:
@@ -206,7 +201,7 @@ class IntegrityService:
             .limit(500)
         )
         if not self._is_org_wide(manifest):
-            stmt = stmt.where(_taught_or_led_by(user.id))
+            stmt = stmt.where(_led_by(user.id))
         return [self._to_section(row) for row in (await self._session.execute(stmt)).all()]
 
     # ── Overview ──────────────────────────────────────────────────────────────

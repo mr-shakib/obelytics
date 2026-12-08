@@ -98,6 +98,9 @@ export function LoginForm() {
             {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             {t.auth.signIn}
           </Button>
+          <Link href="/result" className="text-center text-sm text-muted-foreground hover:text-foreground hover:underline">
+            {t.auth.studentResult}
+          </Link>
         </CardFooter>
       </form>
     </Card>

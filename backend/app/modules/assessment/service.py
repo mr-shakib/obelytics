@@ -1806,15 +1806,29 @@ class MarksheetService:
         program_outcomes = await self._get_active_program_outcomes(org_id)
         return {"results": results, "program_outcomes": program_outcomes}
 
+    async def _find_student_by_uid(self, uid: str) -> Student | None:
+        """A student by ID number as typed: exactly, or else ignoring dashes, spaces and
+        leading zeros (spreadsheets drop the 0 of 0242…, people drop the dashes)."""
+        active = Student.status != "WITHDRAWN"
+        student = (await self._session.execute(
+            select(Student).where(Student.student_id_number == uid, active).limit(1)
+        )).scalar_one_or_none()
+        if student is not None:
+            return student
+        digits = re.sub(r"\D", "", uid).lstrip("0")
+        if not digits:
+            return None
+        bare = func.ltrim(func.regexp_replace(Student.student_id_number, r"\D", "", "g"), "0")
+        matches = (await self._session.execute(
+            select(Student).where(bare == digits, active).limit(2)
+        )).scalars().all()
+        return matches[0] if len(matches) == 1 else None
+
     async def get_public_results_by_uid(self, uid: str) -> dict | None:
         """Public result lookup by student ID number (no authentication). Returns the
         student's name plus their published CO/PO attainment, or None if no matching
         active student exists."""
-        student = (await self._session.execute(
-            select(Student)
-            .where(Student.student_id_number == uid, Student.status != "WITHDRAWN")
-            .limit(1)
-        )).scalar_one_or_none()
+        student = await self._find_student_by_uid(uid)
         if student is None:
             return None
         results = await self.get_results_for_student(student.id, student.organization_id)
@@ -1930,11 +1944,7 @@ class MarksheetService:
         return await self._build_student_po_report_context(student)
 
     async def build_student_po_report_context_by_uid(self, uid: str) -> dict | None:
-        student = (await self._session.execute(
-            select(Student)
-            .where(Student.student_id_number == uid, Student.status != "WITHDRAWN")
-            .limit(1)
-        )).scalar_one_or_none()
+        student = await self._find_student_by_uid(uid)
         if student is None:
             return None
         return await self._build_student_po_report_context(student)

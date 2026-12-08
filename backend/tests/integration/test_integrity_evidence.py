@@ -154,8 +154,8 @@ async def test_a_co_whose_questions_all_test_something_else_has_no_evidence(
 
 
 async def test_evidence_view_respects_section_access(
-    client: AsyncClient, teacher_auth_headers: dict, db_session: AsyncSession
+    client: AsyncClient, ml_auth_headers: dict, db_session: AsyncSession
 ):
     s = await _scenario(db_session, [("Q1", "CO1", "C3")])
-    resp = await client.get(f"{BASE}/sections/{s['offering_id']}/evidence", headers=teacher_auth_headers)
+    resp = await client.get(f"{BASE}/sections/{s['offering_id']}/evidence", headers=ml_auth_headers)
     assert resp.status_code == 403

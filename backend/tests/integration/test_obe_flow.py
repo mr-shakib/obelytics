@@ -426,6 +426,53 @@ async def test_upsert_co_po_entries(client: AsyncClient, auth_headers):
     assert entries[0]["weight"] == 2
 
 
+async def test_co_maps_to_one_po_only(client: AsyncClient, auth_headers):
+    ids = await _setup_curriculum(client, auth_headers)
+    po_ids = []
+    for i in (1, 2):
+        po_resp = await client.post(
+            "/api/v1/program-outcomes",
+            headers=auth_headers,
+            json={"program_id": ids["program_id"], "code": f"PO{i}", "statement": f"PO {i}",
+                  "order_index": i},
+        )
+        assert po_resp.status_code == 201, po_resp.text
+        po_ids.append(po_resp.json()["id"])
+    co_resp = await client.post(
+        "/api/v1/course-outcomes",
+        headers=auth_headers,
+        json={"curriculum_id": ids["curriculum_id"], "course_id": ids["course_id"],
+              "code": "CO1", "statement": "CO mapped once"},
+    )
+    co_id = co_resp.json()["id"]
+    ms_resp = await client.post(
+        "/api/v1/mappings/co-po",
+        headers=auth_headers,
+        json={"curriculum_id": ids["curriculum_id"], "course_id": ids["course_id"]},
+    )
+    set_id = ms_resp.json()["id"]
+    url = f"/api/v1/mappings/co-po/{set_id}/entries"
+
+    ok = await client.put(url, headers=auth_headers, json=[
+        {"course_outcome_id": co_id, "program_outcome_id": po_ids[0], "weight": 3,
+         "justification": "First PO."},
+    ])
+    assert ok.status_code == 200, ok.text
+
+    two = await client.put(url, headers=auth_headers, json=[
+        {"course_outcome_id": co_id, "program_outcome_id": po_id, "weight": 3,
+         "justification": "Second PO."}
+        for po_id in po_ids
+    ])
+    assert two.status_code == 422, two.text
+    assert two.json()["detail"]["code"] == "co_maps_to_one_po"
+    assert two.json()["detail"]["course_outcome_ids"] == [co_id]
+
+    # The refused save left the existing link alone.
+    kept = await client.get(url, headers=auth_headers)
+    assert [e["program_outcome_id"] for e in kept.json()] == [po_ids[0]]
+
+
 # ── CO-CP Mappings ────────────────────────────────────────────────────────────
 
 async def _create_complex_problem(client: AsyncClient, headers: dict) -> str:

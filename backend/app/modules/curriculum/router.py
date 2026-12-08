@@ -40,11 +40,13 @@ from app.modules.curriculum.schemas import (
     CourseObjectivesUpdate,
     CourseResponse,
     CourseSlotCreate,
+    CourseSlotUpdate,
     CourseSlotResponse,
     CourseUpdate,
     CurriculumCreate,
     CurriculumResponse,
     CurriculumTermDefinitionCreate,
+    CurriculumTermDefinitionUpdate,
     CurriculumTermDefinitionResponse,
     CurriculumUpdate,
     FacultyAssignmentCreate,
@@ -223,6 +225,22 @@ async def list_curriculum_terms(
 ):
     svc = CurriculumTermService(db)
     return await svc.list_by_curriculum(curriculum_id)
+
+
+@router.patch(
+    "/curricula/{curriculum_id}/terms/{term_id}", response_model=CurriculumTermDefinitionResponse
+)
+async def update_curriculum_term(
+    curriculum_id: UUID,
+    term_id: UUID,
+    body: CurriculumTermDefinitionUpdate,
+    _: Annotated[PermissionManifestResponse, Depends(require_permission("curriculum.update"))],
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Rename a semester, or set its credit hours or how many electives it has."""
+    svc = CurriculumTermService(db)
+    return await svc.update(curriculum_id, term_id, body, current_user.organization_id)
 
 
 # ── Courses ───────────────────────────────────────────────────────────────────
@@ -557,6 +575,22 @@ async def add_course_slot(
     svc = CourseSlotService(db)
     body_with_id = body.model_copy(update={"curriculum_id": curriculum_id})
     return await svc.add_slot(body_with_id, current_user.organization_id)
+
+
+@router.patch(
+    "/curricula/{curriculum_id}/course-slots/{slot_id}", response_model=CourseSlotResponse
+)
+async def update_course_slot(
+    curriculum_id: UUID,
+    slot_id: UUID,
+    body: CourseSlotUpdate,
+    _: Annotated[PermissionManifestResponse, Depends(require_permission("curriculum.update"))],
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Move a course to another semester, or an elective to the elective pool."""
+    svc = CourseSlotService(db)
+    return await svc.update_slot(curriculum_id, slot_id, body, current_user.organization_id)
 
 
 @router.delete(

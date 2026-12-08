@@ -6,7 +6,10 @@ import { queryKeys } from "@/lib/query-keys"
 
 type Curriculum = { id: string }
 type Batch = { id: string; curriculum_id: string }
-type CourseSlot = { curriculum_term_definition_id: string; course_id: string }
+type CourseSlot = { curriculum_term_definition_id: string | null; course_id: string; is_elective?: boolean }
+
+/** Stands for a curriculum's elective pool where a semester id is expected. */
+export const ELECTIVE_POOL = "__elective_pool__"
 type ModuleLeaderAssignment = { batch_id: string; course_id: string }
 
 /**
@@ -45,29 +48,40 @@ export function useResolveCourseLocation(courseId: string) {
     enabled: !!courseId,
   })
 
-  const { data: batches = [] } = useQuery({
+  const myAssignment = myModuleAssignments.find((a) => a.course_id === courseId)
+  const { data: batches = [], isPending: batchesPending } = useQuery({
     queryKey: queryKeys.batches.all,
     queryFn: async () => {
       const { data } = await apiClient.GET("/batches" as never)
       return ((data as unknown) as Batch[]) ?? []
     },
-    enabled: !!courseId && myModuleAssignments.some((a) => a.course_id === courseId),
+    enabled: !!courseId && !!myAssignment,
   })
 
   if (!courseId) return null
 
-  for (let i = 0; i < slotQueries.length; i++) {
-    const slot = slotQueries[i].data?.find((s) => s.course_id === courseId)
-    if (slot) {
-      return { curriculumId: candidates[i].id, termDefId: slot.curriculum_term_definition_id }
-    }
-  }
+  const slotIn = (i: number) => slotQueries[i]?.data?.find((s) => s.course_id === courseId)
+  const located = (i: number, slot: CourseSlot) => ({
+    curriculumId: candidates[i].id,
+    termDefId: slot.curriculum_term_definition_id ?? ELECTIVE_POOL,
+  })
 
-  const myAssignment = myModuleAssignments.find((a) => a.course_id === courseId)
+  // A course can sit in several curricula: a module leader works in the curriculum of the
+  // batch they lead it for.
+  if (myAssignment && batchesPending) return null
   const assignedBatch = myAssignment
     ? batches.find((batch) => batch.id === myAssignment.batch_id)
     : undefined
-  if (assignedBatch) return { curriculumId: assignedBatch.curriculum_id, termDefId: "" }
+  if (assignedBatch) {
+    const i = candidates.findIndex((c) => c.id === assignedBatch.curriculum_id)
+    const slot = i >= 0 ? slotIn(i) : undefined
+    return slot ? located(i, slot) : { curriculumId: assignedBatch.curriculum_id, termDefId: "" }
+  }
+
+  for (let i = 0; i < slotQueries.length; i++) {
+    const slot = slotIn(i)
+    if (slot) return located(i, slot)
+  }
 
   return null
 }

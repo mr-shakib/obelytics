@@ -26,7 +26,9 @@ type OfferingInfo = {
 
 type OfferingCourse = {
   course_id: string
-  curriculum_term_definition_id: string
+  curriculum_term_definition_id: string | null
+  /** CORE: this semester's course. ELECTIVE: from the elective pool. OTHER: another semester's course offered now. */
+  placement: "CORE" | "ELECTIVE" | "OTHER"
   code: string
   title: string
   credits: number
@@ -133,7 +135,7 @@ export function TermOfferingsClient({ batchId, termId }: Props) {
 
   const termInfo = batch?.term_calendar?.find((t) => t.academic_term_id === termId)
 
-  const { data: courses = [], isLoading } = useQuery({
+  const { data: allCourses = [], isLoading } = useQuery({
     queryKey: queryKeys.batches.termOfferings(batchId, termId),
     queryFn: async () => {
       const { data } = await apiClient.GET(
@@ -172,62 +174,14 @@ export function TermOfferingsClient({ batchId, termId }: Props) {
     onSettled: () => setDeletingId(null),
   })
 
+  // The semester's courses, electives offered this term and other courses offered now;
+  // electives not offered yet stay in the pool, below.
+  const courses = allCourses.filter((c) => c.placement !== "ELECTIVE" || c.offerings.length > 0)
+  const poolElectives = allCourses.filter((c) => c.placement === "ELECTIVE" && c.offerings.length === 0)
   const totalOfferings = courses.reduce((s, c) => s + c.offerings.length, 0)
   const totalCredits = courses.reduce((s, c) => s + c.credits, 0)
 
-  return (
-    <div className="max-w-5xl space-y-6">
-      {/* Back nav */}
-      <Link
-        href={`/batches/${batchId}`}
-        className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
-      >
-        <ArrowLeft className="h-4 w-4" />
-        Back to {batch?.name ?? "Batch"}
-      </Link>
-
-      <PageHeader
-        title={termInfo ? `${termInfo.name} — Section Offerings` : "Section Offerings"}
-        description={
-          termInfo
-            ? `${formatDate(termInfo.start_date)} – ${formatDate(termInfo.end_date)}`
-            : undefined
-        }
-        actions={termInfo && <StatusBadge status={termInfo.status} />}
-      />
-
-      {/* Summary strip */}
-      <div className="grid grid-cols-3 gap-4">
-        {[
-          { label: "Courses This Semester", value: courses.length },
-          { label: "Total Credits",          value: totalCredits },
-          { label: "Section Offerings",      value: totalOfferings },
-        ].map(({ label, value }) => (
-          <Card key={label} className="py-4">
-            <CardContent className="text-center">
-              <p className="text-2xl font-bold">{value}</p>
-              <p className="text-xs text-muted-foreground mt-1">{label}</p>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
-
-      {/* Course-by-course offerings */}
-      {isLoading ? (
-        <div className="space-y-3">
-          {Array.from({ length: 3 }).map((_, i) => (
-            <div key={i} className="h-24 animate-pulse bg-muted rounded-lg" />
-          ))}
-        </div>
-      ) : courses.length === 0 ? (
-        <Card>
-          <CardContent className="py-12 text-center text-muted-foreground">
-            No courses assigned to this semester in the curriculum.
-          </CardContent>
-        </Card>
-      ) : (
-        <div className="space-y-3">
-          {courses.map((course) => (
+  const renderCourse = (course: OfferingCourse) => (
             <Card key={course.course_id}>
               <CardHeader className="pb-2">
                 <div className="flex items-start justify-between gap-4">
@@ -237,7 +191,11 @@ export function TermOfferingsClient({ batchId, termId }: Props) {
                       <div className="flex items-center gap-2">
                         <span className="font-mono text-sm font-semibold">{course.code}</span>
                         <span className="text-sm font-medium">{course.title}</span>
-                        {course.is_elective ? (
+                        {course.placement === "OTHER" ? (
+                          <Badge variant="outline" className="text-xs" title="The curriculum puts this course in another semester">
+                            Other semester
+                          </Badge>
+                        ) : course.is_elective ? (
                           <Badge variant="outline" className="text-xs">Elective</Badge>
                         ) : (
                           <Badge variant="secondary" className="text-xs">Core</Badge>
@@ -299,7 +257,73 @@ export function TermOfferingsClient({ batchId, termId }: Props) {
                 )}
               </CardContent>
             </Card>
+  )
+
+  return (
+    <div className="max-w-5xl space-y-6">
+      {/* Back nav */}
+      <Link
+        href={`/batches/${batchId}`}
+        className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
+      >
+        <ArrowLeft className="h-4 w-4" />
+        Back to {batch?.name ?? "Batch"}
+      </Link>
+
+      <PageHeader
+        title={termInfo ? `${termInfo.name} — Section Offerings` : "Section Offerings"}
+        description={
+          termInfo
+            ? `${formatDate(termInfo.start_date)} – ${formatDate(termInfo.end_date)}`
+            : undefined
+        }
+        actions={termInfo && <StatusBadge status={termInfo.status} />}
+      />
+
+      {/* Summary strip */}
+      <div className="grid grid-cols-3 gap-4">
+        {[
+          { label: "Courses This Semester", value: courses.length },
+          { label: "Total Credits",          value: totalCredits },
+          { label: "Section Offerings",      value: totalOfferings },
+        ].map(({ label, value }) => (
+          <Card key={label} className="py-4">
+            <CardContent className="text-center">
+              <p className="text-2xl font-bold">{value}</p>
+              <p className="text-xs text-muted-foreground mt-1">{label}</p>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+
+      {/* Course-by-course offerings */}
+      {isLoading ? (
+        <div className="space-y-3">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <div key={i} className="h-24 animate-pulse bg-muted rounded-lg" />
           ))}
+        </div>
+      ) : courses.length === 0 ? (
+        <Card>
+          <CardContent className="py-12 text-center text-muted-foreground">
+            No courses in this semester of the curriculum.
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="space-y-3">
+          {courses.map(renderCourse)}
+          {poolElectives.length > 0 && (
+            <details className="rounded-lg border border-dashed px-4 py-3">
+              <summary className="cursor-pointer text-sm font-medium">
+                Elective pool — {poolElectives.length} elective{poolElectives.length === 1 ? "" : "s"} not offered this
+                semester
+              </summary>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Add a section to offer an elective to this batch this semester.
+              </p>
+              <div className="mt-3 space-y-3">{poolElectives.map(renderCourse)}</div>
+            </details>
+          )}
         </div>
       )}
     </div>

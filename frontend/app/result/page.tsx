@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { CATEGORICAL_COLORS, STATUS_GOOD } from "@/lib/result-colors"
 import { cn } from "@/lib/utils"
+import { BrandLogo } from "@/components/shared/brand"
 
 interface Outcome {
   co_code?: string
@@ -438,7 +439,7 @@ export default function PublicResultPage() {
     <div className="min-h-screen bg-background">
       <header className="border-b print:hidden">
         <div className="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between">
-          <Link href="/" className="font-bold text-lg tracking-tight">Obelytics</Link>
+          <Link href="/" aria-label="OBELytics home"><BrandLogo className="h-8" /></Link>
           <Link href="/" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors">
             <ArrowLeft className="h-4 w-4" /> Home
           </Link>
@@ -450,14 +451,15 @@ export default function PublicResultPage() {
           <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground mb-2">Outcome-Based Result</p>
           <h1 className="text-3xl font-bold tracking-tight">Check your result</h1>
           <p className="mt-1.5 text-muted-foreground max-w-md">
-            Enter your student ID to see your grades and how you attained each course and program outcome.
+            Enter your student ID to see your grades and how you attained each course and program outcome. No
+            login or password is needed.
           </p>
 
           <form className="mt-6 flex gap-2 max-w-md" onSubmit={lookup}>
             <Input
               value={uid}
               onChange={(e) => setUid(e.target.value)}
-              placeholder="2021-1-60-001"
+              placeholder="e.g. 221-15-4891 or 0242220005101001"
               aria-label="Student ID"
               autoFocus
               className="h-10 font-mono"
@@ -467,6 +469,7 @@ export default function PublicResultPage() {
               View result
             </Button>
           </form>
+          <p className="mt-2 text-xs text-muted-foreground">Dashes and a leading 0 are optional.</p>
           {error && <p className="mt-3 text-sm text-destructive">{error}</p>}
         </div>
 

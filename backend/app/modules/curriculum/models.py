@@ -74,6 +74,8 @@ class CurriculumTermDefinition(Base):
     term_number = Column(SmallInteger, nullable=False)
     name = Column(String(100), nullable=False)
     total_credit_hours = Column(SmallInteger, nullable=True)
+    # How many electives (from the curriculum's elective pool) students take this semester.
+    elective_slots = Column(SmallInteger, nullable=False, server_default=sa.text("0"))
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=sa.text("now()"))
 
 
@@ -396,10 +398,11 @@ class CurriculumCourseSlot(Base):
         nullable=False,
         index=True,
     )
+    # NULL for an elective in the curriculum's elective pool; core courses need a semester.
     curriculum_term_definition_id = Column(
         PGUUID(as_uuid=True),
         ForeignKey("curriculum.curriculum_term_definitions.id", ondelete="RESTRICT"),
-        nullable=False,
+        nullable=True,
     )
     course_id = Column(
         PGUUID(as_uuid=True),

@@ -96,7 +96,7 @@ frontend/
 
 ## Testing
 
-- The full suite passes (565 tests, 2026-12-08); keep it green.
+- The full suite passes (568 tests, 2026-12-08); keep it green.
 - Tests use a **separate `obelytics_test` database** (auto-created from main DB name + `_test` suffix)
 - Docker must be running for tests
 - pytest-asyncio with `asyncio_mode = "auto"` and session-scoped event loop
@@ -106,7 +106,7 @@ frontend/
 
 ## Migrations
 
-- Sequential naming: `0001_description.py` through `0072_...`
+- Sequential naming: `0001_description.py` through `0074_...`; keep revision ids within 32 characters (the `alembic_version` column)
 - Auto-generate from model changes: `alembic revision --autogenerate -m "what changed"`
 - Always review generated file in `migrations/versions/` before applying
 - Run from `backend/` with venv activated
@@ -118,6 +118,8 @@ frontend/
 - All API routes are under `/api/v1` prefix
 - CORS must include `http://localhost:3000` for local dev
 - Refresh tokens are HttpOnly cookies; access tokens are in-memory (zustand)
+- A course outcome maps to exactly one PO: `PUT /mappings/co-po/{set_id}/entries` refuses a CO listed twice, and AI mapping suggestions are checked the same way
+- Electives live in the curriculum's elective pool (`curriculum_course_slots` with `is_elective` and no semester); each semester's `elective_slots` says how many electives students take in it. A batch's semester page lists the semester's core courses, every elective (offered ones first) and other courses offered to the batch that term (`placement` CORE / ELECTIVE / OTHER)
 
 ## AI Congress upgrade (Oct–Dec 2026)
 
@@ -125,7 +127,7 @@ Planned AI features (assessment integrity auditor, CQI agent, accreditation evid
 
 Every model call goes through the AI gateway (`backend/app/modules/ai/`): it picks the organization's provider per feature (local Ollama or a hosted OpenAI-compatible API), redacts personal data before external calls, and logs usage to `ai.calls`. Never call a model API directly from a feature. In tests, use `tests/ai_fakes.py` (`FakeBackend`, `use_fake_ai`) — no model server or worker needed.
 
-The integrity auditor (`backend/app/modules/integrity/`) reads papers and runs audits as background jobs: in development they run in the API process (`INTEGRITY_JOB_RUNNER=inline`); in production the arq worker runs them. `scripts/integrity_gold_set.py` builds and scores the faculty gold set — keep its inputs and outputs in `private/`.
+The integrity auditor (`backend/app/modules/integrity/`) and the improvement plans (`improvement/`) are the module leader's review work: only module leaders (for the sections of courses they lead), coordinators and super admins hold `integrity.*`; section teachers enter marks and write the end report, nothing more (migration 0074). The auditor reads papers and runs audits as background jobs: in development they run in the API process (`INTEGRITY_JOB_RUNNER=inline`); in production the arq worker runs them. `scripts/integrity_gold_set.py` builds and scores the faculty gold set — keep its inputs and outputs in `private/`.
 
 `docs/ai-congress/strategy/` is local-only and gitignored. Never commit it; this repo is public. Task status lives in `docs/ai-congress/strategy/00_TRACKER.md` (local).
 

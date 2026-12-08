@@ -195,3 +195,11 @@ class FydpCoMarksNotFydpCourseError(HTTPException):
             status_code=422,
             detail="CO-wise full marks can only be set on an FYDP course",
         )
+
+
+class CurriculumTermNotFoundError(HTTPException):
+    def __init__(self):
+        super().__init__(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="This semester is not part of the curriculum",
+        )

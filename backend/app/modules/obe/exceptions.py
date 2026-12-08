@@ -162,3 +162,17 @@ class PEOArchivedError(HTTPException):
             status_code=status.HTTP_409_CONFLICT,
             detail="PEO is already archived",
         )
+
+
+class COMappedToSeveralPOsError(HTTPException):
+    """A course outcome maps to exactly one program outcome."""
+
+    def __init__(self, co_ids: list[str]):
+        super().__init__(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail={
+                "code": "co_maps_to_one_po",
+                "message": "Each course outcome maps to one program outcome only.",
+                "course_outcome_ids": co_ids,
+            },
+        )

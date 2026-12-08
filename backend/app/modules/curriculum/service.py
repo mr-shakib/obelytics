@@ -11,6 +11,7 @@ from app.modules.ref_data.repository import AssessmentTypeRepository, BloomDomai
 from app.modules.curriculum.exceptions import (
     AcademicTermConflictError,
     AcademicTermNotFoundError,
+    CurriculumTermNotFoundError,
     BatchHasDependentDataError,
     BatchNameConflictError,
     BatchNotFoundError,
@@ -90,9 +91,11 @@ from app.modules.curriculum.schemas import (
     CourseLearningMaterialsUpdate,
     CourseObjectivesUpdate,
     CourseSlotCreate,
+    CourseSlotUpdate,
     CourseUpdate,
     CurriculumCreate,
     CurriculumTermDefinitionCreate,
+    CurriculumTermDefinitionUpdate,
     CurriculumUpdate,
     FydpCoMark,
     FacultyAssignmentCreate,
@@ -350,10 +353,29 @@ class CurriculumTermService:
             term_number=body.term_number,
             name=body.name,
             total_credit_hours=body.total_credit_hours,
+            elective_slots=body.elective_slots,
         )
         result = await self._repo.create(term)
         await self._session.commit()
         return result
+
+    async def update(
+        self, curriculum_id: UUID, term_id: UUID, body: CurriculumTermDefinitionUpdate, org_id: UUID
+    ) -> CurriculumTermDefinition:
+        curriculum = await self._curriculum_repo.get_by_id(curriculum_id, org_id)
+        if curriculum is None:
+            raise CurriculumNotFoundError()
+        if curriculum.status not in _MODIFIABLE_STATUSES:
+            raise CurriculumLockedError()
+        term = await self._repo.get_by_id(term_id, curriculum_id)
+        if term is None:
+            raise CurriculumTermNotFoundError()
+        for key, value in body.model_dump(exclude_unset=True).items():
+            if value is not None or key == "total_credit_hours":
+                setattr(term, key, value)
+        await self._session.commit()
+        await self._session.refresh(term)
+        return term
 
     async def list_by_curriculum(
         self, curriculum_id: UUID
@@ -815,6 +837,7 @@ class CourseSlotService:
             raise CourseNotFoundError()
         if await self._repo.find_course_with_code(body.curriculum_id, course.code, course.id):
             raise CurriculumCourseCodeConflictError(course.code)
+        await self._require_term(body.curriculum_id, body.curriculum_term_definition_id)
         slot = CurriculumCourseSlot(
             curriculum_id=body.curriculum_id,
             curriculum_term_definition_id=body.curriculum_term_definition_id,
@@ -824,6 +847,33 @@ class CourseSlotService:
         result = await self._repo.create(slot)
         await self._session.commit()
         return result
+
+    async def _require_term(self, curriculum_id: UUID, term_id: UUID | None) -> None:
+        if term_id is None:
+            return
+        term = await CurriculumTermRepository(self._session).get_by_id(term_id, curriculum_id)
+        if term is None:
+            raise CurriculumTermNotFoundError()
+
+    async def update_slot(
+        self, curriculum_id: UUID, slot_id: UUID, body: CourseSlotUpdate, org_id: UUID
+    ) -> CurriculumCourseSlot:
+        """Move a course to another semester, or an elective to (or out of) the pool."""
+        curriculum = await self._curriculum_repo.get_by_id(curriculum_id, org_id)
+        if curriculum is None:
+            raise CurriculumNotFoundError()
+        if curriculum.status not in _MODIFIABLE_STATUSES:
+            raise CurriculumLockedError()
+        slot = await self._repo.get_by_id(slot_id)
+        if slot is None or slot.curriculum_id != curriculum_id:
+            from app.modules.curriculum.exceptions import SectionOfferingNotFoundError
+            raise SectionOfferingNotFoundError()
+        await self._require_term(curriculum_id, body.curriculum_term_definition_id)
+        slot.curriculum_term_definition_id = body.curriculum_term_definition_id
+        slot.is_elective = body.is_elective
+        await self._session.commit()
+        await self._session.refresh(slot)
+        return slot
 
     async def list_by_curriculum(
         self, curriculum_id: UUID
@@ -999,7 +1049,7 @@ class BatchService:
         from sqlalchemy import select
         from app.modules.curriculum.models import (
             BatchTermCalendar, AcademicTerm, Batch,
-            CurriculumTermDefinition, CurriculumCourseSlot, Course,
+            CurriculumTermDefinition, CurriculumCourseSlot, Course, SectionOffering,
         )
 
         batch = await self._repo.get_by_id(batch_id, org_id)
@@ -1023,6 +1073,7 @@ class BatchService:
                 Course.theory_hours,
                 Course.lab_hours,
                 CurriculumCourseSlot.is_elective,
+                CurriculumTermDefinition.elective_slots,
             )
             .select_from(BatchTermCalendar)
             .join(AcademicTerm, BatchTermCalendar.academic_term_id == AcademicTerm.id)
@@ -1056,6 +1107,7 @@ class BatchService:
                     "start_date": row.start_date,
                     "end_date": row.end_date,
                     "status": row.status,
+                    "elective_slots": row.elective_slots or 0,
                     "courses": [],
                 }
             if row.course_id is not None:
@@ -1069,9 +1121,42 @@ class BatchService:
                     "is_elective": bool(row.is_elective),
                 })
 
+        # Electives the batch was offered in a semester (from the pool) and courses it took
+        # outside the curriculum's semester belong to that semester's plan too.
+        offered = (await self._session.execute(
+            select(
+                BatchTermCalendar.term_number, Course.id.label("course_id"), Course.code,
+                Course.title, Course.credits, Course.theory_hours, Course.lab_hours,
+                CurriculumCourseSlot.is_elective,
+            )
+            .select_from(SectionOffering)
+            .join(BatchTermCalendar, (BatchTermCalendar.batch_id == SectionOffering.batch_id)
+                  & (BatchTermCalendar.academic_term_id == SectionOffering.academic_term_id))
+            .join(Course, Course.id == SectionOffering.course_id)
+            .outerjoin(CurriculumCourseSlot,
+                       (CurriculumCourseSlot.curriculum_id == batch.curriculum_id)
+                       & (CurriculumCourseSlot.course_id == Course.id))
+            .where(SectionOffering.batch_id == batch_id)
+            .distinct()
+        )).all()
+        for row in offered:
+            entry = plan.get(row.term_number)
+            if entry is None or any(c["course_id"] == row.course_id for c in entry["courses"]):
+                continue
+            entry["courses"].append({
+                "course_id": row.course_id,
+                "code": row.code,
+                "title": row.title,
+                "credits": row.credits,
+                "theory_hours": row.theory_hours,
+                "lab_hours": row.lab_hours,
+                "is_elective": bool(row.is_elective),
+            })
+
         result = []
         for tn in sorted(plan.keys()):
             entry = plan[tn]
+            entry["courses"].sort(key=lambda c: (c["is_elective"], c["code"]))
             entry["total_credits"] = sum(c["credits"] for c in entry["courses"])
             result.append(entry)
         return result
@@ -1079,6 +1164,8 @@ class BatchService:
     async def get_batch_term_offerings(
         self, batch_id: UUID, academic_term_id: UUID, org_id: UUID
     ) -> list[dict]:
+        from sqlalchemy import false as sa_false
+        from sqlalchemy import null as sa_null
         from sqlalchemy import select
         from app.modules.curriculum.models import (
             BatchTermCalendar, CurriculumTermDefinition, CurriculumCourseSlot,
@@ -1101,28 +1188,38 @@ class BatchService:
         if btc is None:
             raise AcademicTermNotFoundError()
 
-        # Courses for this curriculum+term_number
-        courses_result = await self._session.execute(
-            select(
-                CurriculumCourseSlot.id.label("slot_id"),
-                CurriculumCourseSlot.course_id,
-                CurriculumCourseSlot.curriculum_term_definition_id,
-                CurriculumCourseSlot.is_elective,
-                Course.code,
-                Course.title,
-                Course.credits,
-                Course.theory_hours,
-                Course.lab_hours,
-            )
+        # The courses of this semester of the curriculum, plus every elective of the
+        # curriculum (the batch picks some of them in semesters with elective slots).
+        course_cols = (
+            CurriculumCourseSlot.id.label("slot_id"),
+            CurriculumCourseSlot.course_id,
+            CurriculumCourseSlot.curriculum_term_definition_id,
+            CurriculumCourseSlot.is_elective,
+            Course.code,
+            Course.title,
+            Course.credits,
+            Course.theory_hours,
+            Course.lab_hours,
+        )
+        term_courses = (await self._session.execute(
+            select(*course_cols)
             .join(CurriculumTermDefinition, CurriculumCourseSlot.curriculum_term_definition_id == CurriculumTermDefinition.id)
             .join(Course, CurriculumCourseSlot.course_id == Course.id)
             .where(
                 CurriculumTermDefinition.curriculum_id == batch.curriculum_id,
                 CurriculumTermDefinition.term_number == btc.term_number,
             )
-            .order_by(Course.code)
-        )
-        courses = courses_result.all()
+        )).all()
+        pool_courses = (await self._session.execute(
+            select(*course_cols)
+            .join(Course, CurriculumCourseSlot.course_id == Course.id)
+            .where(
+                CurriculumCourseSlot.curriculum_id == batch.curriculum_id,
+                # Pool electives, and electives an older curriculum placed in a semester:
+                # an elective can be taken in any semester that has elective slots.
+                CurriculumCourseSlot.is_elective.is_(True),
+            )
+        )).all()
 
         # Existing section offerings for this batch+term with section names
         offerings_result = await self._session.execute(
@@ -1151,19 +1248,41 @@ class BatchService:
                 "status": o.status,
             })
 
+        rows: dict = {}
+        for c in term_courses:
+            rows[c.course_id] = (c, "ELECTIVE" if c.is_elective else "CORE")
+        for c in pool_courses:
+            rows.setdefault(c.course_id, (c, "ELECTIVE"))
+        # Courses offered to this batch this term that the curriculum puts elsewhere
+        # (retakes, courses taken early or late) still belong on this page.
+        missing = [cid for cid in offerings_by_course if cid not in rows]
+        if missing:
+            other = (await self._session.execute(
+                select(
+                    sa_null().label("slot_id"), Course.id.label("course_id"),
+                    sa_null().label("curriculum_term_definition_id"),
+                    sa_false().label("is_elective"), Course.code, Course.title, Course.credits,
+                    Course.theory_hours, Course.lab_hours,
+                ).where(Course.id.in_(missing))
+            )).all()
+            for c in other:
+                rows[c.course_id] = (c, "OTHER")
+
+        order = {"CORE": 0, "ELECTIVE": 1, "OTHER": 2}
         return [
             {
                 "course_id": c.course_id,
                 "curriculum_term_definition_id": c.curriculum_term_definition_id,
+                "placement": placement,
                 "code": c.code,
                 "title": c.title,
                 "credits": c.credits,
                 "theory_hours": c.theory_hours,
                 "lab_hours": c.lab_hours,
-                "is_elective": bool(c.is_elective),
+                "is_elective": bool(c.is_elective) or placement == "ELECTIVE",
                 "offerings": offerings_by_course.get(c.course_id, []),
             }
-            for c in courses
+            for c, placement in sorted(rows.values(), key=lambda r: (order[r[1]], r[0].code))
         ]
 
     async def add_section_offering(

@@ -385,6 +385,38 @@ async def test_applying_suggestions_adds_links_and_the_mappings_they_need(
 
 
 @pytest.mark.asyncio
+async def test_a_course_outcome_gets_one_po_from_suggestions(
+    client: AsyncClient, auth_headers: dict, db_session: AsyncSession
+):
+    s = await _scenario(db_session)
+    use_fake_ai(FakeBackend(verdicts={MAPPING_NEEDLE: _mapping_reply(s)}))
+    body = (await client.post(f"{BASE}/co-po/suggest", headers=auth_headers, json=_ids(s))).json()
+    index = {(link["co_code"], link["po_code"]): link["index"] for link in body["links"]}
+    apply_url = f"{BASE}/co-po/suggestions/{body['suggestion_id']}/apply"
+
+    # Both links are fine alone, but together they give CO1 two POs.
+    both = await client.post(apply_url, headers=auth_headers, json={"items": [
+        {"index": index[("CO1", "PO1")]}, {"index": index[("CO1", "PO9")]},
+    ]})
+    assert both.status_code == 422
+    assert "CO1 → PO1: a course outcome maps to one PO only." in both.json()["detail"]
+
+    one = await client.post(apply_url, headers=auth_headers,
+                            json={"items": [{"index": index[("CO1", "PO1")]}]})
+    assert one.status_code == 200, one.text
+
+    # A new suggestion can no longer give CO1 a second PO.
+    body = (await client.post(f"{BASE}/co-po/suggest", headers=auth_headers, json=_ids(s))).json()
+    links = {(link["co_code"], link["po_code"]): link for link in body["links"]}
+    co1_po9 = links[("CO1", "PO9")]
+    assert not co1_po9["can_apply"]
+    assert co1_po9["issues"] == [
+        "One PO per CO: CO1 is already mapped to PO1. Remove that link first to map it here."
+    ]
+    assert links[("CO1", "PO1")]["already_mapped"]
+
+
+@pytest.mark.asyncio
 async def test_validator_reports_knowledge_profile_gaps(
     client: AsyncClient, auth_headers: dict, db_session: AsyncSession
 ):

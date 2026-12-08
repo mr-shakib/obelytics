@@ -22,6 +22,7 @@ from app.modules.curriculum.models import (
     Course,
     Curriculum,
     FacultyAssignment,
+    ModuleLeaderAssignment,
     Section,
     SectionOffering,
 )
@@ -36,7 +37,7 @@ from app.modules.org.models import Department, Program
 from app.modules.ref_data.models import BloomDomain, BloomLevel, CourseCategory
 from tests.ai_fakes import FakeBackend, use_fake_ai
 from tests.ai_fakes import verdict as _verdict
-from tests.conftest import TEST_ORG_ID, TEST_TEACHER_EMAIL
+from tests.conftest import TEST_ML_EMAIL, TEST_ORG_ID, TEST_TEACHER_EMAIL
 
 BASE = "/api/v1/integrity"
 
@@ -128,7 +129,8 @@ async def _scenario(db: AsyncSession, questions: list[tuple[str, str, str]]) -> 
         question_ids[label] = question.id
     await db.commit()
     return {"offering_id": offering.id, "question_ids": question_ids, "levels": levels,
-            "batch_id": batch.id, "program_id": program.id, "cos": cos}
+            "batch_id": batch.id, "program_id": program.id, "cos": cos,
+            "course_id": course.id, "term_id": term.id}
 
 
 async def _save_texts(client, headers, offering_id, texts: dict[uuid.UUID, str]):
@@ -423,22 +425,43 @@ async def test_teacher_review_accept_and_override(
 
 # ── Access ────────────────────────────────────────────────────────────────────
 
-async def test_section_teacher_only_sees_assigned_sections(
-    client: AsyncClient, teacher_auth_headers: dict, db_session: AsyncSession
+async def test_module_leader_only_sees_sections_of_courses_they_lead(
+    client: AsyncClient, ml_auth_headers: dict, db_session: AsyncSession
 ):
     s = await _scenario(db_session, [("Q1", "CO1", "C3")])
     use_fake_ai(FakeBackend())
     url = f"{BASE}/sections/{s['offering_id']}"
 
-    denied = await client.get(url, params={"exam_type": "FINAL"}, headers=teacher_auth_headers)
+    denied = await client.get(url, params={"exam_type": "FINAL"}, headers=ml_auth_headers)
     assert denied.status_code == 403
 
+    ml_id = await db_session.scalar(select(User.id).where(User.email == TEST_ML_EMAIL))
+    db_session.add(ModuleLeaderAssignment(
+        organization_id=TEST_ORG_ID, batch_id=s["batch_id"], academic_term_id=s["term_id"],
+        course_id=s["course_id"], user_id=ml_id,
+    ))
+    await db_session.commit()
+
+    allowed = await client.get(url, params={"exam_type": "FINAL"}, headers=ml_auth_headers)
+    assert allowed.status_code == 200
+    listed = await client.get(f"{BASE}/sections", headers=ml_auth_headers)
+    assert str(s["offering_id"]) in {row["id"] for row in listed.json()}
+
+
+async def test_section_teacher_cannot_use_the_paper_check(
+    client: AsyncClient, teacher_auth_headers: dict, db_session: AsyncSession
+):
+    """Section teachers enter marks; the paper check and improvement plans are the
+    module leader's, even for the teacher's own section."""
+    s = await _scenario(db_session, [("Q1", "CO1", "C3")])
     teacher_id = await db_session.scalar(select(User.id).where(User.email == TEST_TEACHER_EMAIL))
     db_session.add(FacultyAssignment(section_offering_id=s["offering_id"], user_id=teacher_id,
                                      role_in_course="SECTION_TEACHER"))
     await db_session.commit()
 
-    allowed = await client.get(url, params={"exam_type": "FINAL"}, headers=teacher_auth_headers)
-    assert allowed.status_code == 200
-    listed = await client.get(f"{BASE}/sections", headers=teacher_auth_headers)
-    assert str(s["offering_id"]) in {row["id"] for row in listed.json()}
+    url = f"{BASE}/sections/{s['offering_id']}"
+    paper = await client.get(url, params={"exam_type": "FINAL"}, headers=teacher_auth_headers)
+    assert paper.status_code == 403
+    assert (await client.get(f"{BASE}/sections", headers=teacher_auth_headers)).status_code == 403
+    plan_url = f"/api/v1/improvement/sections/{s['offering_id']}/plan"
+    assert (await client.get(plan_url, headers=teacher_auth_headers)).status_code == 403

@@ -71,6 +71,7 @@ export const en = {
     invalidEmail: "Enter a valid email",
     passwordRequired: "Password is required",
     loginFailed: "Login failed",
+    studentResult: "Student? Check your result with your student ID — no login needed",
   },
   student: {
     nav: {
@@ -204,7 +205,9 @@ export const en = {
     loadingSections: "Loading sections…",
     chooseSection: "Choose a section",
     exams: { MID: "Mid term", FINAL: "Final" } as Record<string, string>,
-    noSections: "No sections to audit. Sections you teach or lead appear here.",
+    noSections: "No sections to audit. Sections of the courses you lead appear here.",
+    moduleLeadersOnly:
+      "The paper check and improvement plans are done by the module leader. Section teachers enter marks under My Sections.",
     readDone: (n: number, flagged: number) =>
       `Read ${n} questions from the paper.${flagged ? ` ${flagged} need a closer look.` : ""} Check them below.`,
     auditDone: (n: number) => `Audited ${n} questions.`,
@@ -267,7 +270,7 @@ export const en = {
     audit: {
       title: "2. AI audit",
       description:
-        "The AI judges what each question really demands and which outcome it tests without seeing your mapping, then compares the two. It never changes marks or attainment.",
+        "The AI judges what each question really demands and which outcome it tests without seeing the declared mapping, then compares the two. It never changes marks or attainment.",
       run: "Run audit",
       runAgain: "Run again",
       judging: "Judging the questions…",
@@ -287,7 +290,7 @@ export const en = {
       mappedByTeacher: "Mapped by the teacher",
       judgedByAi: "Judged by the AI",
       why: "Why: ",
-      teacherDisagreed: "Teacher disagreed: ",
+      teacherDisagreed: "Reviewer disagreed: ",
       agree: "Agree",
       disagree: "Disagree",
       awaitingReview: "Awaiting review",
@@ -296,7 +299,7 @@ export const en = {
       disagreeInstead: "Disagree instead",
       agreeInstead: "Agree instead",
       disagreeTitle: (label: string) => `Disagree with the AI on ${label}`,
-      disagreeDescription: "Say why the question does test what you mapped. Your reason is kept with the audit record.",
+      disagreeDescription: "Say why the question does test the outcome it is mapped to. Your reason is kept with the audit record.",
       disagreePlaceholder:
         "For example: students must derive the normal equations themselves, not follow a taught routine.",
     },
@@ -324,7 +327,7 @@ export const en = {
       noMapped: "No marksheet questions are mapped to course outcomes yet.",
       noStudents: "No students are enrolled in this section yet.",
       pendingNote: (n: number) =>
-        `${n} flagged question${n === 1 ? " is" : "s are"} still awaiting your review. If you disagree with the AI, your mapping counts again.`,
+        `${n} flagged question${n === 1 ? " is" : "s are"} still awaiting your review. If you disagree with the AI, the declared mapping counts again.`,
       reported: "Reported",
       supported: "Supported by evidence",
       auditedShare: (pct: string) => `${pct} of this outcome's marks have been audited.`,
@@ -512,7 +515,7 @@ export const en = {
       co: (n: number) => `Course outcomes (${n})`,
     },
     how:
-      "A CO gap opens when too few of a section's students reach the curriculum's threshold on that CO. A PO gap opens when the PO's attainment, averaged over every section that measured it this term, is at or below the bar. A gap closes by itself when a later result meets the target, and counts as being addressed once the teacher accepts an improvement-plan action for that CO.",
+      "A CO gap opens when too few of a section's students reach the curriculum's threshold on that CO. A PO gap opens when the PO's attainment, averaged over every section that measured it this term, is at or below the bar. A gap closes by itself when a later result meets the target, and counts as being addressed once the module leader accepts an improvement-plan action for that CO.",
     search: "Search course, section, CO or teacher",
     columns: {
       po: "Program outcome",

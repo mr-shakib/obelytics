@@ -9,7 +9,7 @@ are shown, and again when the teacher applies them.
 """
 import hashlib
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable
 from datetime import datetime, timezone
 from uuid import UUID
@@ -477,6 +477,16 @@ class AuthoringService:
 
         facts = await load_facts(self.db, co_ids, po_ids)
         problems: list[str] = []
+        # One PO per CO, counting the links already in the course's map.
+        po_count = Counter(co_id for co_id, _ in existing)
+        for link, _ in to_apply:
+            po_count[link.course_outcome_id] += 1
+        for link, _ in to_apply:
+            if po_count[link.course_outcome_id] > 1:
+                problems.append(
+                    f"{link.co_code} → {link.po_code}: a course outcome maps to one PO only."
+                )
+                po_count[link.course_outcome_id] = 0  # report each CO once
         for link, item in to_apply:
             co_id = link.course_outcome_id
             check = facts.check(
@@ -956,6 +966,7 @@ def build_links(
         kp_codes={a.id: a.code for a in ctx.knowledge_profiles},
     )
 
+    po_code_by_id = {po.id: po.code for po in ctx.program_outcomes}
     links: list[SuggestedLink] = []
     seen: set[tuple[UUID, UUID]] = set()
     for item in raw if isinstance(raw, list) else []:
@@ -1023,6 +1034,16 @@ def build_links(
             )
         if not justification:
             issues.append("The AI gave no justification.")
+        other_pos = sorted(
+            (po_code_by_id.get(p_id, "another PO") for c_id, p_id in existing
+             if c_id == co.id and p_id != po.id),
+            key=natural_key,
+        )
+        if other_pos:
+            issues.append(
+                f"One PO per CO: {co.code} is already mapped to {', '.join(other_pos)}. "
+                "Remove that link first to map it here."
+            )
         warnings = [w for w in (_domain_warning(ctx, co, po),) if w]
 
         already_mapped = (co.id, po.id) in existing

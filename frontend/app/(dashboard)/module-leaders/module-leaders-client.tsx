@@ -48,7 +48,24 @@ type OfferingCourse = {
   title: string
   credits: number
   is_elective: boolean
+  /** CORE: this semester's course. ELECTIVE: from the elective pool. OTHER: another semester's course offered now. */
+  placement: "CORE" | "ELECTIVE" | "OTHER"
   offerings: OfferingInfo[]
+}
+
+function PlacementBadge({ course }: { course: OfferingCourse }) {
+  if (course.placement === "OTHER") {
+    return (
+      <Badge variant="outline" className="text-xs" title="The curriculum puts this course in another semester">
+        Other semester
+      </Badge>
+    )
+  }
+  return course.is_elective ? (
+    <Badge variant="outline" className="text-xs">Elective</Badge>
+  ) : (
+    <Badge variant="secondary" className="text-xs">Core</Badge>
+  )
 }
 
 type ModuleLeaderAssignment = {
@@ -152,7 +169,7 @@ export function ModuleLeadersClient() {
     [terms]
   )
 
-  const { data: courses = [], isLoading: loadingCourses } = useQuery({
+  const { data: termCourses = [], isLoading: loadingCourses } = useQuery({
     queryKey: queryKeys.batches.termOfferings(batchId, termId),
     queryFn: async () => {
       const { data } = await apiClient.GET(
@@ -162,6 +179,11 @@ export function ModuleLeadersClient() {
     },
     enabled: !!batchId && !!termId,
   })
+  // A pool elective needs a module leader only once it is offered to the batch this term.
+  const courses = useMemo(
+    () => termCourses.filter((c) => c.placement !== "ELECTIVE" || c.offerings.length > 0),
+    [termCourses]
+  )
 
   const { data: users = [] } = useQuery({
     queryKey: queryKeys.users.list(),
@@ -303,7 +325,7 @@ export function ModuleLeadersClient() {
       ) : courses.length === 0 ? (
         <Card>
           <CardContent className="py-12 text-center text-muted-foreground">
-            No courses assigned to this semester in the curriculum.
+            No courses in this semester of the curriculum, and no electives offered to the batch yet.
           </CardContent>
         </Card>
       ) : (
@@ -321,11 +343,7 @@ export function ModuleLeadersClient() {
                       <div className="flex items-center gap-2">
                         <span className="font-mono text-sm font-semibold">{course.code}</span>
                         <span className="text-sm font-medium">{course.title}</span>
-                        {course.is_elective ? (
-                          <Badge variant="outline" className="text-xs">Elective</Badge>
-                        ) : (
-                          <Badge variant="secondary" className="text-xs">Core</Badge>
-                        )}
+                        <PlacementBadge course={course} />
                       </div>
                     </div>
 

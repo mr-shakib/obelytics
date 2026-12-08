@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { Grid3x3, AlertTriangle, CheckCircle2, ArrowRight, ChevronDown, Loader2, Sparkles } from "lucide-react"
+import { Grid3x3, AlertTriangle, Check, CheckCircle2, ArrowRight, ChevronDown, Loader2, Sparkles } from "lucide-react"
 import { PermissionGate } from "@/components/shared/permission-gate"
 import { CoPoSuggestionsPanel } from "@/components/courses/co-po-suggestions-panel"
 import { usePermission } from "@/hooks/use-permission"
@@ -181,9 +181,10 @@ export function CoPoMappingCard({
       }
     })
 
-    await apiClient.PUT(`/mappings/co-po/${resolvedSetId}/entries` as never, {
+    const { error } = await apiClient.PUT(`/mappings/co-po/${resolvedSetId}/entries` as never, {
       body: entries,
-    } as never)
+    } as never) as { error?: unknown }
+    if (error) throw new Error("save_failed")
 
     qc.invalidateQueries({ queryKey: queryKeys.coPoMappings.entries(resolvedSetId) })
     qc.invalidateQueries({ queryKey: queryKeys.coPoMappings.validation(resolvedSetId) })
@@ -209,6 +210,7 @@ export function CoPoMappingCard({
     onError: () => {
       toast.error("Failed to save mapping")
       setSaving(false)
+      if (setId) qc.invalidateQueries({ queryKey: queryKeys.coPoMappings.entries(setId) })
     },
   })
 
@@ -226,6 +228,14 @@ export function CoPoMappingCard({
         nextJustifications.delete(key)
         nextWeights.delete(key)
       } else {
+        // One PO per CO: mapping the CO here moves it from any other PO.
+        for (const other of Array.from(next)) {
+          if (other.startsWith(`${coId}:`)) {
+            next.delete(other)
+            nextJustifications.delete(other)
+            nextWeights.delete(other)
+          }
+        }
         next.add(key)
         nextJustifications.set(key, justification!.trim())
         nextWeights.set(key, DEFAULT_WEIGHT)
@@ -347,8 +357,16 @@ export function CoPoMappingCard({
   function toggleSuggestion(index: number) {
     setSelected((prev) => {
       const next = new Set(prev)
-      if (next.has(index)) next.delete(index)
-      else next.add(index)
+      if (next.has(index)) {
+        next.delete(index)
+        return next
+      }
+      // One PO per CO: keep at most one selected suggestion for each CO.
+      const coId = suggestion?.links[index]?.course_outcome_id
+      for (const other of Array.from(next)) {
+        if (suggestion?.links[other]?.course_outcome_id === coId) next.delete(other)
+      }
+      next.add(index)
       return next
     })
   }
@@ -362,6 +380,11 @@ export function CoPoMappingCard({
     suggestedByCell.set(matrixKey(link.course_outcome_id, link.program_outcome_id), link)
   }
 
+  // The PO a pending mapping would move its CO away from, if any.
+  const pendingFromPo = pendingMapping
+    ? pos.find((po) => po.id !== pendingMapping.poId && matrix.has(matrixKey(pendingMapping.coId, po.id)))?.code
+    : undefined
+
   // ── Render ────────────────────────────────────────────────────────────────
 
   return (
@@ -370,7 +393,8 @@ export function CoPoMappingCard({
       <CardHeader>
         <CardTitle>CO-PO Mapping</CardTitle>
         <CardDescription>
-          Map course outcomes to program outcomes. Click a cell to toggle the mapping on or off. Changes save automatically.
+          Map each course outcome to the one program outcome it develops. Click a cell to map the CO there (it moves
+          from any other PO); click the ticked cell to remove it. Changes save automatically.
         </CardDescription>
         <CardAction>
           <div className="flex items-center gap-3">
@@ -413,10 +437,10 @@ export function CoPoMappingCard({
         {hasMatrix && (
           <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
             <span className="flex items-center gap-1">
-              <span className="w-5 h-5 inline-flex items-center justify-center rounded bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300 font-semibold">
-                3
+              <span className="w-5 h-5 inline-flex items-center justify-center rounded bg-green-600 text-white dark:bg-green-500">
+                <Check className="h-3.5 w-3.5" strokeWidth={3} />
               </span>
-              Mapped (weight 1–3)
+              Mapped (one PO per CO)
             </span>
             {suggestion && (
               <>
@@ -518,8 +542,11 @@ export function CoPoMappingCard({
                       const weight = weights.get(key) ?? DEFAULT_WEIGHT
                       const suggested = mapped ? undefined : suggestedByCell.get(key)
                       const mappedBadge = (
-                        <span className="w-7 h-7 inline-flex items-center justify-center rounded bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300 font-semibold">
-                          {weight}
+                        <span
+                          className="w-7 h-7 inline-flex items-center justify-center rounded bg-green-600 text-white dark:bg-green-500"
+                          aria-label={`${co.code} mapped to ${po.code}`}
+                        >
+                          <Check className="h-4 w-4" strokeWidth={3} />
                         </span>
                       )
                       return (
@@ -543,7 +570,9 @@ export function CoPoMappingCard({
                                   ? suggested.can_apply
                                     ? `AI suggests ${co.code} → ${po.code}, weight ${weightOverrides.get(suggested.index) ?? suggested.weight}. Click to ${selected.has(suggested.index) ? "unselect" : "select"} it.\n${suggested.justification}`
                                     : `AI suggests ${co.code} → ${po.code}, but: ${suggested.issues.join(" ")}`
-                                  : `${co.code} × ${po.code}${mapped ? ` — Mapped, weight ${weight}` : ""}`
+                                  : mapped
+                                    ? `${co.code} is mapped to ${po.code} (weight ${weight}). Click to remove.`
+                                    : `Map ${co.code} to ${po.code}`
                               }
                             >
                               {mapped ? (
@@ -608,7 +637,7 @@ export function CoPoMappingCard({
             {validation.is_valid ? (
               <div className="flex items-center gap-2 text-sm text-green-800 dark:text-green-300">
                 <CheckCircle2 className="h-4 w-4" />
-                Every link meets the mapping rules: each CO shares a required knowledge profile with its POs, COs
+                Every link meets the mapping rules: each CO shares a required knowledge profile with its PO, COs
                 mapped to PO1–PO7 have a CEP, and COs mapped to PO10 have a CEA.
               </div>
             ) : (
@@ -662,7 +691,8 @@ export function CoPoMappingCard({
           <DialogTitle>Justification of Mapping</DialogTitle>
           <DialogDescription>
             {pendingMapping
-              ? `Explain why ${pendingMapping.coCode} maps to ${pendingMapping.poCode}.`
+              ? `Explain why ${pendingMapping.coCode} maps to ${pendingMapping.poCode}.` +
+                (pendingFromPo ? ` This moves ${pendingMapping.coCode} from ${pendingFromPo}: a CO maps to one PO.` : "")
               : "Explain this mapping."}
           </DialogDescription>
         </DialogHeader>

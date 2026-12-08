@@ -26,6 +26,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { type COGap, cqiApi, type GapKind, type GapStatus, type POGap } from "@/lib/api/cqi"
 import { type Dictionary, useI18n } from "@/lib/i18n"
+import { usePermission } from "@/hooks/use-permission"
 import { useAppStore } from "@/lib/stores/app-store"
 import { cn } from "@/lib/utils"
 
@@ -76,6 +77,8 @@ export function CqiClient() {
   const programs = filters?.programs ?? []
   const terms = filters?.terms ?? []
   const canWaive = filters?.can_waive ?? false
+  // The paper check and improvement plans are the module leader's; teachers see gaps only.
+  const canPlan = usePermission("integrity.read")
 
   // One program in scope: that one. Otherwise the header's program, if it has gaps; else all.
   const defaultProgram =
@@ -353,6 +356,7 @@ export function CqiClient() {
                             gap={gap}
                             t={t}
                             canWaive={canWaive}
+                            canPlan={canPlan}
                             busy={reopen.isPending}
                             onWaive={() => setWaiving({
                               kind: "co",
@@ -412,11 +416,12 @@ function GapActions({
 }
 
 function CoGapRow({
-  gap, t, canWaive, busy, onWaive, onReopen,
+  gap, t, canWaive, canPlan, busy, onWaive, onReopen,
 }: {
   gap: COGap
   t: Dictionary
   canWaive: boolean
+  canPlan: boolean
   busy: boolean
   onWaive: () => void
   onReopen: () => void
@@ -454,12 +459,12 @@ function CoGapRow({
                 ? tc.plan.accepted(gap.plan.co_accepted, gap.plan.co_interventions)
                 : tc.plan.noneForCo}
             </p>
-            <Link href={planHref} className="text-sm font-medium text-primary underline underline-offset-4">{tc.plan.open}</Link>
+            {canPlan && <Link href={planHref} className="text-sm font-medium text-primary underline underline-offset-4">{tc.plan.open}</Link>}
           </div>
         ) : (
           <div className="space-y-0.5">
             <p className="text-xs text-muted-foreground">{tc.plan.none}</p>
-            <Link href={planHref} className="text-sm font-medium text-primary underline underline-offset-4">{tc.plan.make}</Link>
+            {canPlan && <Link href={planHref} className="text-sm font-medium text-primary underline underline-offset-4">{tc.plan.make}</Link>}
           </div>
         )}
       </TableCell>

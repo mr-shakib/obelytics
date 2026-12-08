@@ -9,7 +9,7 @@ import { z } from "zod"
 import { toast } from "sonner"
 import { Plus, Loader2, ListChecks } from "lucide-react"
 import type { ColumnDef } from "@tanstack/react-table"
-import { useResolveCourseLocation } from "@/hooks/use-course-location"
+import { ELECTIVE_POOL, useResolveCourseLocation } from "@/hooks/use-course-location"
 import { usePermission } from "@/hooks/use-permission"
 import { PageHeader } from "@/components/shared/page-header"
 import { DataTable } from "@/components/shared/data-table"
@@ -43,7 +43,7 @@ import { queryKeys } from "@/lib/query-keys"
 
 type Curriculum = { id: string; name: string; code: string; program_id: string }
 type TermDef    = { id: string; term_number: number; name: string }
-type CourseSlot = { id: string; curriculum_term_definition_id: string; course_id: string; is_elective: boolean }
+type CourseSlot = { id: string; curriculum_term_definition_id: string | null; course_id: string; is_elective: boolean }
 type Course     = { id: string; code: string; title: string }
 type BloomLevel = { id: string; code: string; name: string; bloom_domain_id: string; order_index: number }
 type BloomDomain = { id: string; name: string }
@@ -274,7 +274,11 @@ export function CourseOutcomesClient() {
 
   const courseIdsInTerm = termDefId
     ? courseSlots
-        .filter((s) => s.curriculum_term_definition_id === termDefId)
+        .filter((s) =>
+          termDefId === ELECTIVE_POOL
+            ? s.is_elective && !s.curriculum_term_definition_id
+            : s.curriculum_term_definition_id === termDefId
+        )
         .map((s) => s.course_id)
     : []
 
@@ -413,6 +417,7 @@ export function CourseOutcomesClient() {
               <SelectTrigger className="h-11 w-full text-sm">
                 <SelectValue placeholder={curriculumId ? "Choose a semester" : "Select a curriculum first"}>
                   {(v: string | null) => {
+                    if (v === ELECTIVE_POOL) return "Elective pool"
                     const t = termDefs.find((td) => td.id === v)
                     return t ? `Sem ${t.term_number} — ${t.name}` : null
                   }}
@@ -422,6 +427,9 @@ export function CourseOutcomesClient() {
                 {termDefs.map((t) => (
                   <SelectItem key={t.id} value={t.id}>Sem {t.term_number} — {t.name}</SelectItem>
                 ))}
+                {courseSlots.some((s) => s.is_elective && !s.curriculum_term_definition_id) && (
+                  <SelectItem value={ELECTIVE_POOL}>Elective pool</SelectItem>
+                )}
               </SelectContent>
             </Select>
           </div>

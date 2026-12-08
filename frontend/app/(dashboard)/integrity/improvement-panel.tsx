@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils"
 /**
  * Card 4: the improvement agent explains why COs were not attained and proposes changes.
  * It works only through fixed, read-only tools over class aggregates; every cited fact is
- * checked against what the tools returned. Teachers accept or reject each change.
+ * checked against what the tools returned. The module leader accepts or rejects each change.
  */
 export function ImprovementPanel({ sectionId, canManage }: { sectionId: string; canManage: boolean }) {
   const { t } = useI18n()

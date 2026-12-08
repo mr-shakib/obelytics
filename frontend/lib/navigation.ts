@@ -152,7 +152,7 @@ export function canViewNavItem(item: NavItem, permissions: string[]) {
 // Section Teachers get a focused workspace: their assigned sections (cards,
 // with marks entry + attainment) plus approvals/notifications — not the full
 // curriculum/assessment management nav that PCs and Module Leaders see.
-const SECTION_TEACHER_NAV_HREFS = ["/my-sections", "/fydp", "/integrity", "/students", "/notifications"]
+const SECTION_TEACHER_NAV_HREFS = ["/my-sections", "/fydp", "/students", "/notifications"]
 
 // Accounts that only work on the Final Year Design Project — an FYDP Committee member
 // with no teaching role, or an external examiner — get the FYDP workspace alone.
