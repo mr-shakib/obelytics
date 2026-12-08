@@ -1637,17 +1637,17 @@ class MarksheetService:
         for q in all_questions:
             questions_by_offering[q.section_offering_id].append(q)
 
-        all_marks = (await self._session.execute(
-            select(MarksheetMark).where(MarksheetMark.organization_id == org_id)
-        )).scalars().all()
-        mark_map_by_offering: dict[UUID, dict[tuple[UUID, UUID], MarksheetMark]] = {}
-        for m in all_marks:
-            # Filter to relevant offerings by checking question_id
-            for off_id, qs in questions_by_offering.items():
-                if any(q.id == m.question_id for q in qs):
-                    if off_id not in mark_map_by_offering:
-                        mark_map_by_offering[off_id] = {}
-                    mark_map_by_offering[off_id][(m.question_id, m.student_enrollment_id)] = m
+        # Only this student's marks on these sections' questions.
+        offering_by_question = {q.id: q.section_offering_id for q in all_questions}
+        own_marks = (await self._session.execute(
+            select(MarksheetMark).where(
+                MarksheetMark.student_enrollment_id.in_([enrollment.id for enrollment, _, _, _ in rows]),
+                MarksheetMark.question_id.in_(list(offering_by_question)),
+            )
+        )).scalars().all() if offering_by_question else []
+        mark_map_by_offering: dict[UUID, dict[tuple[UUID, UUID], MarksheetMark]] = defaultdict(dict)
+        for m in own_marks:
+            mark_map_by_offering[offering_by_question[m.question_id]][(m.question_id, m.student_enrollment_id)] = m
 
         # Batch-fetch mapping sets and entries
         mapping_sets_result = await self._session.execute(
@@ -1699,9 +1699,6 @@ class MarksheetService:
         threshold_by_curriculum: dict[UUID, Decimal] = {}
         for cur_id in curriculum_ids:
             threshold_by_curriculum[cur_id] = await self._load_thresholds(org_id, cur_id)
-
-        # Fetch the student's enrollments to match against
-        student_enrollment_ids = {enrollment.id for enrollment, _, _, _ in rows}
 
         results: list[dict] = []
         for enrollment, offering, course, term in rows:
