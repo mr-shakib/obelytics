@@ -102,8 +102,11 @@ export const NAV_ITEMS: NavItem[] = [
   // { label: "Assessments", href: "/assessments", icon: ClipboardList, permission: "assessment.read", group: "Assessment" },
   // { label: "Attainment", href: "/attainment", icon: BarChart3, permission: "attainment.read", group: "Assessment" },
 
-  // Quality assurance (IQAC): dashboard, standards and evidence, work plan, CQI register,
-  // meetings and stakeholder surveys.
+  // Quality assurance (IQAC): faculties and their departments' BAETE and BAC criteria,
+  // dashboard, standards and evidence, work plan, CQI register, meetings and stakeholder surveys.
+  // Department QA focal persons only (see getVisibleNavItems): their own department's page.
+  { label: "My Department", href: "/iqac/my-department", icon: House, permission: "iqac.evidence.upload", group: "Quality" },
+  { label: "Faculties", href: "/iqac/faculties", icon: Building2, permission: "iqac.read", group: "Quality" },
   { label: "Quality Dashboard", href: "/iqac", icon: Gauge, permission: "iqac.read", group: "Quality" },
   { label: "Quality Standards", href: "/iqac/standards", icon: Award, permission: "iqac.read", group: "Quality" },
   { label: "Evidence Vault", href: "/iqac/evidence", icon: Vault, permission: "iqac.read", group: "Quality" },
@@ -160,10 +163,12 @@ const SECTION_TEACHER_NAV_HREFS = ["/my-sections", "/fydp", "/students", "/notif
 // with no teaching role, or an external examiner — get the FYDP workspace alone.
 const FYDP_FOCUS_NAV_HREFS = ["/fydp", "/fydp-marks", "/notifications"]
 
+const MY_DEPARTMENT_HREF = "/iqac/my-department"
+
 // IQAC staff, department QA focal persons and external reviewers who hold no academic
 // role get the quality workspace alone.
 const IQAC_FOCUS_NAV_HREFS = [
-  "/iqac", "/iqac/standards", "/iqac/evidence", "/iqac/plan", "/iqac/cqi", "/iqac/meetings",
+  "/iqac/my-department", "/iqac/faculties", "/iqac", "/iqac/standards", "/iqac/evidence", "/iqac/plan", "/iqac/cqi", "/iqac/meetings",
   "/iqac/surveys", "/notifications",
 ]
 
@@ -173,6 +178,15 @@ export function isIqacFocusView(permissions: string[]) {
     !permissions.includes("curriculum.read") &&
     !permissions.includes("marks.enter") &&
     !permissions.includes("fydp.marks.upload")
+  )
+}
+
+/** A department QA focal person: files their department's evidence, reviews nothing. */
+export function isDepartmentQaView(permissions: string[]) {
+  return (
+    isIqacFocusView(permissions) &&
+    permissions.includes("iqac.evidence.upload") &&
+    !permissions.includes("iqac.evidence.verify")
   )
 }
 
@@ -189,6 +203,7 @@ export function isFydpFocusView(permissions: string[]) {
 /** Where a staff account lands after signing in, and where the logo leads. */
 export function getHomeHref(permissions: string[]) {
   if (isSectionTeacherView(permissions)) return "/my-sections"
+  if (isDepartmentQaView(permissions)) return "/iqac/my-department"
   if (isIqacFocusView(permissions)) return "/iqac"
   if (isFydpFocusView(permissions)) {
     if (permissions.includes("fydp.marks.upload")) return "/fydp-marks"
@@ -213,9 +228,12 @@ export function getVisibleNavItems(permissions: string[]): NavItem[] {
     return NAV_ITEMS.filter((item) => FYDP_FOCUS_NAV_HREFS.includes(item.href))
   }
   if (isIqacFocusView(permissions)) {
-    return NAV_ITEMS.filter((item) => IQAC_FOCUS_NAV_HREFS.includes(item.href))
+    const qa = isDepartmentQaView(permissions)
+    return NAV_ITEMS.filter(
+      (item) => IQAC_FOCUS_NAV_HREFS.includes(item.href) && (item.href !== MY_DEPARTMENT_HREF || qa),
+    )
   }
-  return NAV_ITEMS.filter((item) => canViewNavItem(item, permissions))
+  return NAV_ITEMS.filter((item) => item.href !== MY_DEPARTMENT_HREF && canViewNavItem(item, permissions))
 }
 
 // Hubs whose sub-pages are separate menu items: active only on the hub itself.

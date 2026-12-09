@@ -3,7 +3,7 @@
 import { useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
-import { useForm } from "react-hook-form"
+import { Controller, useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { z } from "zod"
 import { toast } from "sonner"
@@ -21,6 +21,7 @@ import { apiClient } from "@/lib/api/client"
 import { queryKeys } from "@/lib/query-keys"
 import { useAuthStore } from "@/lib/stores/auth-store"
 import { formatDate } from "@/lib/utils"
+import { FacultySelect, NO_FACULTY } from "@/components/org/faculties"
 
 type Department = {
   id: string
@@ -31,6 +32,7 @@ type Department = {
   vision?: string | null
   mission?: string | null
   logo_url?: string | null
+  faculty_id?: string | null
   status: string
   current_hod?: { user_id: string; full_name: string } | null
   hod_history?: Array<{ user_id: string; full_name: string; effective_from: string; effective_to?: string | null }>
@@ -42,6 +44,7 @@ const schema = z.object({
   name: z.string().min(2, "Name must be at least 2 characters"),
   short_name: z.string().min(1, "Short name is required").max(30, "Short name too long"),
   year_established: z.number().int().min(1800).max(2100).optional(),
+  faculty_id: z.string(),
   description: z.string().optional(),
   vision: z.string().optional(),
   mission: z.string().optional(),
@@ -81,6 +84,7 @@ export function DepartmentDetailClient({ id }: Props) {
   const {
     register,
     handleSubmit,
+    control,
     formState: { errors, isSubmitting, isDirty },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
@@ -89,6 +93,7 @@ export function DepartmentDetailClient({ id }: Props) {
           name: data.name,
           short_name: data.short_name,
           year_established: data.year_established ?? undefined,
+          faculty_id: data.faculty_id ?? NO_FACULTY,
           description: data.description ?? "",
           vision: data.vision ?? "",
           mission: data.mission ?? "",
@@ -98,10 +103,13 @@ export function DepartmentDetailClient({ id }: Props) {
 
   const mutation = useMutation({
     mutationFn: async (values: FormValues) => {
-      await apiClient.PATCH(`/departments/${id}` as never, { body: values } as never)
+      const body = { ...values, faculty_id: values.faculty_id === NO_FACULTY ? null : values.faculty_id }
+      await apiClient.PATCH(`/departments/${id}` as never, { body } as never)
     },
     onSuccess: () => {
       toast.success("Department updated")
+      qc.invalidateQueries({ queryKey: ["faculties"] })
+      qc.invalidateQueries({ queryKey: ["iqac"] })
       qc.invalidateQueries({ queryKey: queryKeys.departments.detail(id) })
       qc.invalidateQueries({ queryKey: queryKeys.departments.all })
     },
@@ -273,6 +281,16 @@ export function DepartmentDetailClient({ id }: Props) {
                 {errors.short_name && (
                   <p className="text-sm text-destructive">{errors.short_name.message}</p>
                 )}
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="faculty_id">Faculty</Label>
+                <Controller
+                  name="faculty_id"
+                  control={control}
+                  render={({ field }) => (
+                    <FacultySelect id="faculty_id" value={field.value} onChange={field.onChange} />
+                  )}
+                />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="year_established">Year Established</Label>

@@ -36,6 +36,43 @@ class Organization(Base):
     )
 
 
+class Faculty(Base):
+    """A faculty (school) groups departments, e.g. a Faculty of Engineering."""
+
+    __tablename__ = "faculties"
+    __table_args__ = (
+        Index(
+            "uq_org_faculty_short_name_active",
+            "organization_id",
+            "short_name",
+            unique=True,
+            postgresql_where=sa.text("status = 'ACTIVE'"),
+        ),
+        {"schema": "org"},
+    )
+
+    id = Column(PGUUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()"))
+    organization_id = Column(
+        PGUUID(as_uuid=True),
+        ForeignKey("org.organizations.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    name = Column(String(200), nullable=False)
+    short_name = Column(String(30), nullable=False)
+    description = Column(Text, nullable=True)
+    order_index = Column(SmallInteger, nullable=False, server_default=sa.text("0"))
+    status = Column(String(20), nullable=False, server_default="ACTIVE")
+    archived_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=sa.text("now()"))
+    updated_at = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=sa.text("now()"),
+        onupdate=sa.text("now()"),
+    )
+
+
 class Department(Base):
     __tablename__ = "departments"
     __table_args__ = (
@@ -54,6 +91,12 @@ class Department(Base):
         PGUUID(as_uuid=True),
         ForeignKey("org.organizations.id", ondelete="RESTRICT"),
         nullable=False,
+        index=True,
+    )
+    faculty_id = Column(
+        PGUUID(as_uuid=True),
+        ForeignKey("org.faculties.id", ondelete="RESTRICT"),
+        nullable=True,
         index=True,
     )
     name = Column(String(200), nullable=False)
@@ -158,6 +201,8 @@ class Program(Base):
     minimum_duration_semesters = Column(SmallInteger, nullable=False)
     total_credits = Column(sa.Float, nullable=False)
     study_mode = Column(String(20), nullable=False)  # FULL_TIME, PART_TIME
+    # An engineering program is accredited by BAETE as well as BAC.
+    is_engineering = Column(sa.Boolean, nullable=False, server_default=sa.text("false"))
     description = Column(Text, nullable=True)
     po_version_id = Column(
         PGUUID(as_uuid=True),

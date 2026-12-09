@@ -79,6 +79,7 @@ const schema = z.object({
   study_mode: z.enum(["FULL_TIME", "PART_TIME"], { message: "Mode required" }),
   description: z.string().optional(),
   po_version_id: z.string().optional(),
+  is_engineering: z.boolean().optional(),
 })
 type FormValues = z.infer<typeof schema>
 
@@ -316,6 +317,13 @@ export function ProgramsClient() {
                       <p className="text-sm text-destructive">{errors.study_mode.message}</p>
                     )}
                   </div>
+<label className="flex items-start gap-2 text-sm">
+                    <input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary" {...register("is_engineering")} />
+                    <span>
+                      Engineering program
+                      <span className="block text-xs text-muted-foreground">Accredited by BAETE as well as BAC.</span>
+                    </span>
+                  </label>
                   <div className="space-y-2">
                     <Label htmlFor="prog-description">Vision</Label>
                     <Textarea id="prog-description" rows={2} {...register("description")} placeholder="Optional" />

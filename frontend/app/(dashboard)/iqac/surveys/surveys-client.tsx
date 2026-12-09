@@ -6,7 +6,6 @@ import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { AlertCircle, Loader2, MessageSquareText, Plus } from "lucide-react"
 import { toast } from "sonner"
-import { PageHeader } from "@/components/shared/page-header"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -17,9 +16,11 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { DepartmentPicker } from "@/components/iqac/department-picker"
 import { Textarea } from "@/components/ui/textarea"
 import { SurveyStatusBadge } from "@/components/iqac/badges"
-import { iqacKeys, useIqacDepartments, useIqacMe } from "@/components/iqac/use-iqac"
+import { SectionHeader, type DepartmentScope } from "@/components/iqac/structure"
+import { iqacKeys, useIqacMe } from "@/components/iqac/use-iqac"
 import { AUDIENCE_LABELS, iqacApi, type SurveyAudience, type SurveySummary } from "@/lib/api/iqac"
 import { cn } from "@/lib/utils"
 
@@ -32,17 +33,16 @@ function academicYearNow() {
   return `${start}-${start + 1}`
 }
 
-function NewSurveyDialog() {
+function NewSurveyDialog({ defaultDepartmentId }: { defaultDepartmentId?: string }) {
   const router = useRouter()
   const qc = useQueryClient()
   const [open, setOpen] = useState(false)
   const { data: templates = [] } = useQuery({ queryKey: iqacKeys.surveyTemplates, queryFn: iqacApi.surveyTemplates, enabled: open })
-  const { data: departments = [] } = useIqacDepartments()
   const [template, setTemplate] = useState<string>("student")
   const [title, setTitle] = useState("")
   const [audience, setAudience] = useState<SurveyAudience>("STUDENT")
   const [year, setYear] = useState(academicYearNow)
-  const [departmentId, setDepartmentId] = useState(NONE)
+  const [departmentId, setDepartmentId] = useState(defaultDepartmentId ?? NONE)
   const [closesOn, setClosesOn] = useState("")
   const [description, setDescription] = useState("")
 
@@ -120,15 +120,7 @@ function NewSurveyDialog() {
             </div>
             <div className="space-y-1.5">
               <Label>Department</Label>
-              <Select value={departmentId} onValueChange={(v) => v && setDepartmentId(v as string)}>
-                <SelectTrigger className="w-full">
-                  <SelectValue>{departmentId === NONE ? "Institution-wide" : departments.find((d) => d.id === departmentId)?.name}</SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={NONE}>Institution-wide</SelectItem>
-                  {departments.map((d) => <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>)}
-                </SelectContent>
-              </Select>
+              <DepartmentPicker value={departmentId} onChange={setDepartmentId} allValue={NONE} allLabel="Institution-wide" className="w-full" />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="sv-close">Closes on <span className="font-normal text-muted-foreground">(optional)</span></Label>
@@ -176,16 +168,23 @@ function SurveyRow({ s }: { s: SurveySummary }) {
   )
 }
 
-/** Stakeholder surveys: students, alumni, employers and faculty, answered anonymously. */
-export function SurveysClient() {
+/**
+ * Stakeholder surveys: students, alumni, employers and faculty, answered anonymously. With
+ * `scope`, one department's surveys, inside its department page.
+ */
+export function SurveysClient({ scope }: { scope?: DepartmentScope } = {}) {
   const { data: me } = useIqacMe()
-  const { data: surveys = [], isLoading, error } = useQuery({ queryKey: iqacKeys.surveys, queryFn: iqacApi.surveys })
+  const { data: all = [], isLoading, error } = useQuery({ queryKey: iqacKeys.surveys, queryFn: iqacApi.surveys })
+  const surveys = scope ? all.filter((s) => s.department_id === scope.departmentId) : all
   return (
     <div className="space-y-6">
-      <PageHeader
+      <SectionHeader
+        scoped={!!scope}
         title="Surveys"
-        description="Stakeholder feedback for BAC criterion 10-2: share a link or QR code, read the results, and act on what they show."
-        actions={me?.can_manage_surveys ? <NewSurveyDialog /> : undefined}
+        description={scope
+          ? "Surveys run for this department: share a link or QR code, read the results, and act on what they show."
+          : "Stakeholder feedback for BAC criterion 10-2: share a link or QR code, read the results, and act on what they show."}
+        actions={me?.can_manage_surveys ? <NewSurveyDialog defaultDepartmentId={scope?.departmentId} /> : undefined}
       />
       {isLoading ? (
         <div className="h-32 animate-pulse rounded-lg bg-muted" />
@@ -199,7 +198,7 @@ export function SurveysClient() {
         <Card>
           <CardContent className="flex items-center gap-3 pt-6 text-sm text-muted-foreground">
             <MessageSquareText className="h-5 w-5" />
-            No surveys yet.{me?.can_manage_surveys ? " Start one from the student, alumni, employer or faculty question set." : ""}
+            {scope ? "No surveys for this department yet." : "No surveys yet."}{me?.can_manage_surveys ? " Start one from the student, alumni, employer or faculty question set." : ""}
           </CardContent>
         </Card>
       ) : (

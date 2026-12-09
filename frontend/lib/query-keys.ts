@@ -4,6 +4,7 @@ export const queryKeys = {
 
   // Organization
   org: { all: ["org"] as const },
+  faculties: { all: ["faculties"] as const },
   departments: {
     all: ["departments"] as const,
     list: (filters?: Record<string, unknown>) => ["departments", "list", filters] as const,

@@ -4,7 +4,6 @@ import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { AlertCircle, CheckCircle2, Lightbulb, Loader2, Lock, Plus } from "lucide-react"
 import { toast } from "sonner"
-import { PageHeader } from "@/components/shared/page-header"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -15,11 +14,15 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { DepartmentPicker } from "@/components/iqac/department-picker"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
 import { ACTIVITY_STATUS_META, ActivityStatusBadge, PlanStatusBadge, formatDate } from "@/components/iqac/badges"
-import { iqacKeys, useIqacDepartments, useIqacMe } from "@/components/iqac/use-iqac"
-import { iqacApi, type ActivityInput, type ActivityStatus, type PlanDetail, type PlanFilters } from "@/lib/api/iqac"
+import { SectionHeader, type DepartmentScope } from "@/components/iqac/structure"
+import { iqacKeys, useIqacMe } from "@/components/iqac/use-iqac"
+import {
+  iqacApi, type Activity, type ActivityInput, type ActivityStatus, type PlanCounts, type PlanDetail, type PlanFilters,
+} from "@/lib/api/iqac"
 import { cn } from "@/lib/utils"
 import { ActivityFormDialog } from "./activity-form"
 import { ActivitySheet } from "./activity-sheet"
@@ -148,8 +151,22 @@ function SuggestDialog({ plan }: { plan: PlanDetail }) {
   )
 }
 
-function ProgressCard({ plan }: { plan: PlanDetail }) {
-  const c = plan.counts
+/** The plan's counts worked out for some of its activities (the server's rule). */
+function countsOf(activities: Activity[]): PlanCounts {
+  const c: PlanCounts = { total: activities.length, planned: 0, in_progress: 0, done: 0, cancelled: 0, overdue: 0, progress_pct: 0 }
+  for (const a of activities) {
+    if (a.status === "PLANNED") c.planned += 1
+    else if (a.status === "IN_PROGRESS") c.in_progress += 1
+    else if (a.status === "DONE") c.done += 1
+    else if (a.status === "CANCELLED") c.cancelled += 1
+    if (a.overdue) c.overdue += 1
+  }
+  const live = c.total - c.cancelled
+  c.progress_pct = live ? Math.round((1000 * c.done) / live) / 10 : 0
+  return c
+}
+
+function ProgressCard({ counts: c, label = "Plan completed" }: { counts: PlanCounts; label?: string }) {
   const live = Math.max(c.total - c.cancelled, 1)
   const segments = [
     { key: "done", value: c.done, className: "bg-emerald-500", label: "Done" },
@@ -160,7 +177,7 @@ function ProgressCard({ plan }: { plan: PlanDetail }) {
     <Card>
       <CardContent className="flex flex-col gap-5 pt-6 md:flex-row md:items-center">
         <div className="md:w-48 shrink-0">
-          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Plan completed</p>
+          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
           <p className="mt-1 text-4xl font-semibold tabular-nums">{c.progress_pct}%</p>
           <p className="text-sm text-muted-foreground">{c.done} of {c.total - c.cancelled} activities done</p>
         </div>
@@ -191,18 +208,25 @@ function ProgressCard({ plan }: { plan: PlanDetail }) {
   )
 }
 
-/** The IQAC's annual work plan: activities, owners, due dates and progress. */
-export function PlanClient() {
+/**
+ * The IQAC's annual work plan: activities, owners, due dates and progress. With `scope`, one
+ * department's activities in it, inside its department page.
+ */
+export function PlanClient({
+  initialPlan = null,
+  initialActivity = null,
+  scope,
+}: { initialPlan?: string | null; initialActivity?: string | null; scope?: DepartmentScope } = {}) {
   const qc = useQueryClient()
   const { data: me } = useIqacMe()
-  const { data: departments = [] } = useIqacDepartments()
-  const [chosenPlan, setChosenPlan] = useState<string | null>(null)
+  const [chosenPlan, setChosenPlan] = useState<string | null>(initialPlan)
   const [status, setStatus] = useState<ActivityStatus | undefined>()
-  const [departmentId, setDepartmentId] = useState(ALL)
+  const [pickedDepartment, setDepartmentId] = useState(ALL)
+  const departmentId = scope?.departmentId ?? pickedDepartment
   const [mine, setMine] = useState(false)
   const [overdue, setOverdue] = useState(false)
   const [adding, setAdding] = useState(false)
-  const [openActivity, setOpenActivity] = useState<string | null>(null)
+  const [openActivity, setOpenActivity] = useState<string | null>(initialActivity)
 
   const { data: plans = [], isLoading: loadingPlans, error } = useQuery({ queryKey: iqacKeys.plans, queryFn: iqacApi.plans })
   const planId = chosenPlan ?? plans.find((p) => p.status === "APPROVED")?.id ?? plans[0]?.id
@@ -211,6 +235,13 @@ export function PlanClient() {
     queryKey: iqacKeys.plan(planId ?? "", filters),
     queryFn: () => iqacApi.plan(planId!, filters),
     enabled: !!planId,
+  })
+  // A department's progress counts all its activities, whatever the filters.
+  const ownFilters: PlanFilters = { department_id: scope?.departmentId }
+  const { data: own } = useQuery({
+    queryKey: iqacKeys.plan(planId ?? "", ownFilters),
+    queryFn: () => iqacApi.plan(planId!, ownFilters),
+    enabled: !!planId && !!scope,
   })
 
   const refresh = () => qc.invalidateQueries({ queryKey: iqacKeys.all })
@@ -227,14 +258,17 @@ export function PlanClient() {
     onSuccess: () => { toast.success("Activity added"); setAdding(false); refresh() },
   })
 
-  const filtered = !!status || departmentId !== ALL || mine || overdue
+  const filtered = !!status || pickedDepartment !== ALL || mine || overdue
 
   return (
     <div className="space-y-6">
-      <PageHeader
+      <SectionHeader
+        scoped={!!scope}
         title="Work Plan"
-        description="The IQAC's annual plan: who does what by when, and which criteria it helps meet."
-        actions={me?.can_manage_plan ? <NewPlanDialog onCreated={setChosenPlan} /> : undefined}
+        description={scope
+          ? "This department's activities in the IQAC's annual plan: who does what by when, and which criteria it helps meet."
+          : "The IQAC's annual plan: who does what by when, and which criteria it helps meet."}
+        actions={me?.can_manage_plan && !scope ? <NewPlanDialog onCreated={setChosenPlan} /> : undefined}
       />
 
       {loadingPlans ? (
@@ -282,17 +316,17 @@ export function PlanClient() {
               {plan.description && <p className="max-w-3xl text-sm text-muted-foreground">{plan.description}</p>}
             </div>
             <div className="flex flex-wrap gap-2">
-              {plan.can_manage && <SuggestDialog plan={plan} />}
+              {plan.can_manage && !scope && <SuggestDialog plan={plan} />}
               {plan.can_manage && (
                 <Button size="sm" variant="outline" onClick={() => setAdding(true)}><Plus /> Add activity</Button>
               )}
-              {plan.can_approve && plan.status === "DRAFT" && (
+              {plan.can_approve && !scope && plan.status === "DRAFT" && (
                 <Button size="sm" onClick={() => approve.mutate()} disabled={approve.isPending || plan.counts.total === 0}>
                   {approve.isPending ? <Loader2 className="animate-spin" /> : <CheckCircle2 />}
                   Approve plan
                 </Button>
               )}
-              {plan.can_approve && plan.status === "APPROVED" && (
+              {plan.can_approve && !scope && plan.status === "APPROVED" && (
                 <Button size="sm" variant="outline" onClick={() => {
                   if (window.confirm("Close the plan? It becomes read-only.")) close.mutate()
                 }} disabled={close.isPending}>
@@ -312,7 +346,11 @@ export function PlanClient() {
             </Alert>
           )}
 
-          <ProgressCard plan={plan} />
+          {scope ? (
+            own && <ProgressCard counts={countsOf(own.activities)} label="Activities done" />
+          ) : (
+            <ProgressCard counts={plan.counts} />
+          )}
 
           <div className="flex flex-wrap items-center gap-3">
             <Select value={status ?? ALL} onValueChange={(v) => setStatus(v === ALL || !v ? undefined : (v as ActivityStatus))}>
@@ -326,15 +364,9 @@ export function PlanClient() {
                 ))}
               </SelectContent>
             </Select>
-            <Select value={departmentId} onValueChange={(v) => v && setDepartmentId(v as string)}>
-              <SelectTrigger className="w-56">
-                <SelectValue>{departmentId === ALL ? "Every department" : departments.find((d) => d.id === departmentId)?.name}</SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={ALL}>Every department</SelectItem>
-                {departments.map((d) => <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>)}
-              </SelectContent>
-            </Select>
+            {!scope && (
+              <DepartmentPicker value={departmentId} onChange={setDepartmentId} allValue={ALL} allLabel="Every department" className="w-56" />
+            )}
             <Button size="sm" variant={mine ? "default" : "outline"} aria-pressed={mine} onClick={() => setMine((v) => !v)}>
               Mine
             </Button>
@@ -398,6 +430,7 @@ export function PlanClient() {
               open={adding}
               onOpenChange={setAdding}
               defaultDueDate={yearEnd(plan.academic_year)}
+              defaultDepartmentId={scope?.departmentId}
               saving={add.isPending}
               onSave={(input) => add.mutate(input)}
             />

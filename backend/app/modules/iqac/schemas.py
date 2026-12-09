@@ -250,6 +250,10 @@ class DepartmentOption(BaseModel):
     id: UUID
     name: str
     short_name: str
+    # The department's faculty, for grouping; None when it has none.
+    faculty_id: UUID | None = None
+    faculty_name: str | None = None
+    faculty_short_name: str | None = None
 
 
 # ── Work plan ────────────────────────────────────────────────────────────────
@@ -750,3 +754,90 @@ class PublicSurvey(BaseModel):
 class PublicSubmission(BaseModel):
     answers: dict[UUID, int | str] = Field(max_length=40)
     client_token: str | None = Field(default=None, min_length=8, max_length=64)
+
+
+# ── Faculties and departments (BAETE and BAC per department) ─────────────────
+
+UNASSIGNED_FACULTY = "unassigned"
+
+
+class Readiness(BaseModel):
+    """Criteria with enough verified, current evidence, out of all criteria."""
+
+    readiness_pct: float
+    met: int
+    criteria: int
+
+
+class ProgramRef(BaseModel):
+    id: UUID
+    acronym: str
+    title: str
+    engineering: bool
+
+
+class FacultySummary(BaseModel):
+    # A faculty's id, or "unassigned" for the departments that have no faculty yet.
+    id: str
+    name: str
+    short_name: str
+    departments: int
+    programs: int
+    engineering_programs: int
+    bac: Readiness | None
+    # None when no department of the faculty runs an engineering program, or BAETE is not
+    # installed.
+    baete: Readiness | None
+
+
+class DepartmentSummary(BaseModel):
+    id: UUID
+    name: str
+    short_name: str
+    programs: list[ProgramRef]
+    bac: Readiness | None
+    baete: Readiness | None
+    pending_documents: int
+    open_cqi: int
+
+
+class FacultyDetail(FacultySummary):
+    description: str | None
+    department_list: list[DepartmentSummary]
+
+
+class FacultyRef(BaseModel):
+    id: str
+    name: str
+    short_name: str
+
+
+class DepartmentRef(BaseModel):
+    id: UUID
+    name: str
+    short_name: str
+
+
+class PoAttainment(BaseModel):
+    code: str
+    title: str
+    # Mean share of students who attained the PO across the program's sections in the
+    # term; None when the PO was not measured that term.
+    attainment_pct: float | None
+    target_pct: float
+
+
+class ProgramOutcomes(ProgramRef):
+    term: str | None
+    outcomes: list[PoAttainment]
+
+
+class DepartmentAccreditation(BaseModel):
+    department: DepartmentRef
+    faculty: FacultyRef
+    # None until the framework is installed (BAETE: also when the department has no
+    # engineering program).
+    bac: FrameworkDetail | None
+    baete: FrameworkDetail | None
+    # The department's engineering programs, with their PO attainment for BAETE.
+    programs: list[ProgramOutcomes]

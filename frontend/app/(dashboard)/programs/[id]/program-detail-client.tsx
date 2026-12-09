@@ -58,6 +58,7 @@ type Program = {
   study_mode: string
   description?: string | null
   po_version_id?: string | null
+  is_engineering?: boolean
   status: string
   current_coordinator?: ProgramCoordinatorInfo | null
   coordinator_history?: ProgramCoordinatorHistoryEntry[]
@@ -153,6 +154,7 @@ const programSchema = z.object({
   total_credits: z.number().min(1).max(500),
   study_mode: z.enum(["FULL_TIME", "PART_TIME"], { message: "Mode required" }),
   description: z.string().optional(),
+  is_engineering: z.boolean(),
 })
 type ProgramFormValues = z.infer<typeof programSchema>
 
@@ -1048,6 +1050,7 @@ export function ProgramDetailClient({ id }: Props) {
           total_credits: data.total_credits,
           study_mode: data.study_mode as ProgramFormValues["study_mode"],
           description: data.description ?? "",
+          is_engineering: data.is_engineering ?? false,
         }
       : undefined,
   })
@@ -1115,6 +1118,7 @@ export function ProgramDetailClient({ id }: Props) {
                 <DetailItem label="Semesters" value={`${data.minimum_duration_semesters}`} />
                 <DetailItem label="Credits" value={`${data.total_credits}`} />
                 <DetailItem label="Mode" value={formatStudyMode(data.study_mode)} />
+                <DetailItem label="Accreditation" value={data.is_engineering ? "BAETE and BAC (engineering)" : "BAC"} />
                 <DetailItem
                   label="Vision"
                   value={data.description || "No vision added yet."}
@@ -1245,6 +1249,15 @@ export function ProgramDetailClient({ id }: Props) {
                   {errors.study_mode && (
                     <p className="text-sm text-destructive">{errors.study_mode.message}</p>
                   )}
+                </div>
+                <div className="md:col-span-2 xl:col-span-4">
+                  <label className="flex items-start gap-2 text-sm">
+                    <input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary" {...register("is_engineering")} />
+                    <span>
+                      Engineering program
+                      <span className="block text-xs text-muted-foreground">Accredited by BAETE as well as BAC.</span>
+                    </span>
+                  </label>
                 </div>
                 <div className="space-y-2 md:col-span-2 xl:col-span-4">
                   <Label htmlFor="description">Vision</Label>

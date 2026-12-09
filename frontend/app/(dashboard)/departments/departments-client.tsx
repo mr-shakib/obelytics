@@ -29,6 +29,7 @@ import {
 import { apiClient } from "@/lib/api/client"
 import { queryKeys } from "@/lib/query-keys"
 import { useAuthStore } from "@/lib/stores/auth-store"
+import { FacultiesPanel, FacultySelect, NO_FACULTY, useFaculties } from "@/components/org/faculties"
 
 type Department = {
   id: string
@@ -36,6 +37,7 @@ type Department = {
   short_name: string
   logo_url?: string | null
   status: string
+  faculty_id?: string | null
   current_hod?: { user_id: string; full_name: string } | null
 }
 
@@ -45,13 +47,14 @@ const schema = z.object({
   name: z.string().min(2, "Name must be at least 2 characters"),
   short_name: z.string().min(1, "Short name is required").max(30, "Short name too long"),
   head_of_department_id: z.string().optional(),
+  faculty_id: z.string().optional(),
   description: z.string().optional(),
   vision: z.string().optional(),
   mission: z.string().optional(),
 })
 type FormValues = z.infer<typeof schema>
 
-const columns: ColumnDef<Department>[] = [
+const departmentColumns = (facultyName: (id?: string | null) => string | undefined): ColumnDef<Department>[] => [
   {
     accessorKey: "logo_url",
     header: "Logo",
@@ -74,6 +77,11 @@ const columns: ColumnDef<Department>[] = [
   { accessorKey: "name", header: "Name" },
   { accessorKey: "short_name", header: "Short Name" },
   {
+    accessorKey: "faculty_id",
+    header: "Faculty",
+    cell: ({ row }) => facultyName(row.original.faculty_id) ?? <span className="text-muted-foreground">—</span>,
+  },
+  {
     accessorKey: "status",
     header: "Status",
     cell: ({ row }) => <StatusBadge status={row.original.status} />,
@@ -93,6 +101,8 @@ export function DepartmentsClient() {
   const router = useRouter()
   const qc = useQueryClient()
   const { accessToken } = useAuthStore()
+  const { data: faculties = [] } = useFaculties()
+  const columns = departmentColumns((fid) => faculties.find((f) => f.id === fid)?.short_name)
 
   const { data, isLoading } = useQuery({
     queryKey: queryKeys.departments.list(),
@@ -121,8 +131,9 @@ export function DepartmentsClient() {
   const mutation = useMutation({
     mutationFn: async (values: FormValues) => {
       if (!logoFile) throw new Error("logo_required")
-      const { head_of_department_id, ...rest } = values
-      const { data } = await apiClient.POST("/departments" as never, { body: rest } as never)
+      const { head_of_department_id, faculty_id, ...rest } = values
+      const body = { ...rest, faculty_id: faculty_id && faculty_id !== NO_FACULTY ? faculty_id : null }
+      const { data } = await apiClient.POST("/departments" as never, { body } as never)
       const created = (data as unknown) as { id: string } | undefined
       if (!created?.id) throw new Error("department_create_failed")
 
@@ -145,6 +156,7 @@ export function DepartmentsClient() {
     onSuccess: () => {
       toast.success("Department created")
       qc.invalidateQueries({ queryKey: queryKeys.departments.all })
+      qc.invalidateQueries({ queryKey: queryKeys.faculties.all })
       reset()
       setLogoFile(null)
       setLogoPreview(null)
@@ -242,6 +254,16 @@ export function DepartmentsClient() {
                     )}
                   </div>
                   <div className="space-y-2">
+                    <Label htmlFor="dept-faculty">Faculty</Label>
+                    <Controller
+                      name="faculty_id"
+                      control={control}
+                      render={({ field }) => (
+                        <FacultySelect id="dept-faculty" value={field.value ?? NO_FACULTY} onChange={field.onChange} />
+                      )}
+                    />
+                  </div>
+                  <div className="space-y-2">
                     <Label>Head of Department</Label>
                     <Controller
                       name="head_of_department_id"
@@ -292,6 +314,7 @@ export function DepartmentsClient() {
           </PermissionGate>
         }
       />
+      <FacultiesPanel />
       <DataTable
         columns={columns}
         data={data ?? []}

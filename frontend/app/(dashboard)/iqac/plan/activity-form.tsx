@@ -11,8 +11,9 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { MultiCombobox } from "@/components/ui/multi-combobox"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { DepartmentPicker } from "@/components/iqac/department-picker"
 import { Textarea } from "@/components/ui/textarea"
-import { criterionOptions, iqacKeys, useAllFrameworkDetails, useIqacDepartments } from "@/components/iqac/use-iqac"
+import { criterionOptions, iqacKeys, useAllFrameworkDetails } from "@/components/iqac/use-iqac"
 import { iqacApi, type Activity, type ActivityInput } from "@/lib/api/iqac"
 
 const NONE = "__none__"
@@ -23,19 +24,20 @@ interface Props {
   /** Editing this activity; creating when absent. */
   activity?: Activity
   defaultDueDate?: string
+  /** The department a new activity starts with. */
+  defaultDepartmentId?: string
   saving: boolean
   onSave: (input: ActivityInput) => void
 }
 
 /** Title, owner, department, dates and criteria of a work-plan activity. */
-export function ActivityFormDialog({ open, onOpenChange, activity, defaultDueDate, saving, onSave }: Props) {
-  const { data: departments = [] } = useIqacDepartments()
+export function ActivityFormDialog({ open, onOpenChange, activity, defaultDueDate, defaultDepartmentId, saving, onSave }: Props) {
   const { data: people = [] } = useQuery({ queryKey: iqacKeys.people, queryFn: iqacApi.people, enabled: open })
   const { frameworks } = useAllFrameworkDetails()
 
   const [title, setTitle] = useState(activity?.title ?? "")
   const [description, setDescription] = useState(activity?.description ?? "")
-  const [departmentId, setDepartmentId] = useState(activity?.department_id ?? NONE)
+  const [departmentId, setDepartmentId] = useState(activity ? activity.department_id ?? NONE : defaultDepartmentId ?? NONE)
   const [ownerId, setOwnerId] = useState(activity?.owner_user_id ?? NONE)
   const [startDate, setStartDate] = useState(activity?.start_date ?? "")
   const [dueDate, setDueDate] = useState(activity?.due_date ?? defaultDueDate ?? "")
@@ -99,19 +101,7 @@ export function ActivityFormDialog({ open, onOpenChange, activity, defaultDueDat
             </div>
             <div className="space-y-1.5">
               <Label>Department</Label>
-              <Select value={departmentId} onValueChange={(v) => v && setDepartmentId(v as string)}>
-                <SelectTrigger className="w-full">
-                  <SelectValue>
-                    {departmentId === NONE ? "Institution-wide" : departments.find((d) => d.id === departmentId)?.name}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={NONE}>Institution-wide</SelectItem>
-                  {departments.map((d) => (
-                    <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <DepartmentPicker value={departmentId} onChange={setDepartmentId} allValue={NONE} allLabel="Institution-wide" className="w-full" />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="act-start">Start <span className="font-normal text-muted-foreground">(optional)</span></Label>

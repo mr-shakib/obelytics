@@ -4,7 +4,6 @@ import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { AlertCircle, Loader2, Plus, ScanSearch, TrendingDown } from "lucide-react"
 import { toast } from "sonner"
-import { PageHeader } from "@/components/shared/page-header"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -13,11 +12,13 @@ import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger,
 } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { DepartmentPicker } from "@/components/iqac/department-picker"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { CQI_STATUS_META, CqiStatusBadge, formatDate } from "@/components/iqac/badges"
 import { CqiItemFormDialog } from "@/components/iqac/cqi-item-form"
 import { CqiItemSheet } from "@/components/iqac/cqi-item-sheet"
-import { iqacKeys, useIqacDepartments, useIqacMe } from "@/components/iqac/use-iqac"
+import { SectionHeader, type DepartmentScope } from "@/components/iqac/structure"
+import { iqacKeys, useIqacMe } from "@/components/iqac/use-iqac"
 import {
   CQI_SOURCE_LABELS, iqacApi, type CqiCounts, type CqiFilters, type CqiItemInput, type CqiSource,
   type CqiStatus, type PoGapRef,
@@ -110,26 +111,35 @@ function LifecycleCard({ counts, onPick }: { counts: CqiCounts; onPick: (s: CqiS
   )
 }
 
-/** The IQAC's CQI register: every improvement item from identification to an effective fix. */
-export function CqiRegisterClient() {
+/**
+ * The IQAC's CQI register: every improvement item from identification to an effective fix.
+ * With `scope`, one department's items, inside its department page.
+ */
+export function CqiRegisterClient({
+  initialItem = null,
+  scope,
+}: { initialItem?: string | null; scope?: DepartmentScope } = {}) {
   const qc = useQueryClient()
   const { data: me } = useIqacMe()
-  const { data: departments = [] } = useIqacDepartments()
   const [status, setStatus] = useState<CqiStatus | undefined>()
   const [source, setSource] = useState<CqiSource | undefined>()
-  const [departmentId, setDepartmentId] = useState(ALL)
+  const [pickedDepartment, setDepartmentId] = useState(ALL)
+  const departmentId = scope?.departmentId ?? pickedDepartment
   const [mine, setMine] = useState(false)
   const [overdue, setOverdue] = useState(false)
   const [raising, setRaising] = useState(false)
   const [gap, setGap] = useState<PoGapRef | null>(null)
-  const [openItem, setOpenItem] = useState<string | null>(null)
+  const [openItem, setOpenItem] = useState<string | null>(initialItem)
 
   const filters: CqiFilters = { status, source, department_id: departmentId === ALL ? undefined : departmentId, mine, overdue }
   const { data: items = [], isLoading, error } = useQuery({
     queryKey: iqacKeys.cqi(filters),
     queryFn: () => iqacApi.cqiItems(filters),
   })
-  const { data: counts } = useQuery({ queryKey: iqacKeys.cqiCounts, queryFn: iqacApi.cqiCounts })
+  const { data: counts } = useQuery({
+    queryKey: iqacKeys.cqiCounts(scope?.departmentId),
+    queryFn: () => iqacApi.cqiCounts(scope?.departmentId),
+  })
 
   const raise = useMutation({
     mutationFn: (input: CqiItemInput) => iqacApi.raiseCqi(input),
@@ -150,14 +160,19 @@ export function CqiRegisterClient() {
     },
   })
 
-  const filtered = !!status || !!source || departmentId !== ALL || mine || overdue
+  const filtered = !!status || !!source || pickedDepartment !== ALL || mine || overdue
 
   return (
     <div className="space-y-6">
-      <PageHeader
+      <SectionHeader
+        scoped={!!scope}
         title="CQI Register"
-        description="Every improvement the institution commits to: the root cause, the action, the evidence it was done, and whether it worked."
-        actions={me?.can_manage_cqi ? (
+        description={scope
+          ? "This department's improvement items: the root cause, the action, the evidence it was done, and whether it worked."
+          : "Every improvement the institution commits to: the root cause, the action, the evidence it was done, and whether it worked."}
+        actions={me?.can_manage_cqi && scope ? (
+          <Button size="sm" onClick={() => setRaising(true)}><Plus /> Raise item</Button>
+        ) : me?.can_manage_cqi ? (
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="outline" onClick={() => check.mutate()} disabled={check.isPending}
               title="Compare items raised from attainment gaps with the latest published PO attainment">
@@ -194,15 +209,9 @@ export function CqiRegisterClient() {
             ))}
           </SelectContent>
         </Select>
-        <Select value={departmentId} onValueChange={(v) => v && setDepartmentId(v as string)}>
-          <SelectTrigger className="w-56">
-            <SelectValue>{departmentId === ALL ? "Every department" : departments.find((d) => d.id === departmentId)?.name}</SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ALL}>Every department</SelectItem>
-            {departments.map((d) => <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>)}
-          </SelectContent>
-        </Select>
+        {!scope && (
+          <DepartmentPicker value={departmentId} onChange={setDepartmentId} allValue={ALL} allLabel="Every department" className="w-56" />
+        )}
         <Button size="sm" variant={mine ? "default" : "outline"} aria-pressed={mine} onClick={() => setMine((v) => !v)}>
           Mine
         </Button>
@@ -284,6 +293,7 @@ export function CqiRegisterClient() {
           open
           onOpenChange={(v) => { if (!v) { setRaising(false); setGap(null) } }}
           gap={gap ?? undefined}
+          defaultDepartmentId={scope?.departmentId}
           saving={raise.isPending}
           onSave={(input) => raise.mutate(input)}
         />

@@ -132,7 +132,14 @@ export type IqacMe = {
   document_types: string[]
 }
 
-export type Department = { id: string; name: string; short_name: string }
+export type Department = {
+  id: string
+  name: string
+  short_name: string
+  faculty_id: string | null
+  faculty_name: string | null
+  faculty_short_name: string | null
+}
 
 export type EvidenceFilters = {
   status?: EvidenceStatus
@@ -561,6 +568,7 @@ export const iqacApi = {
   framework: (id: string, departmentId?: string) =>
     json<FrameworkDetail>(`/frameworks/${id}${query({ department_id: departmentId })}`),
   installBac: () => send<FrameworkDetail>("/frameworks/bac", "POST"),
+  installBaete: () => send<FrameworkDetail>("/frameworks/baete", "POST"),
   updateCriterion: (
     id: string,
     body: Partial<Pick<IqacCriterion, "code" | "title" | "guidance" | "min_evidence">>,
@@ -570,7 +578,7 @@ export const iqacApi = {
   deleteCriterion: (id: string) => send<FrameworkDetail>(`/criteria/${id}`, "DELETE"),
 
   evidence: (filters: EvidenceFilters = {}) => json<Evidence[]>(`/evidence${query(filters)}`),
-  counts: () => json<EvidenceCounts>("/evidence/counts"),
+  counts: (departmentId?: string) => json<EvidenceCounts>(`/evidence/counts${query({ department_id: departmentId })}`),
   detail: (id: string) => json<EvidenceDetail>(`/evidence/${id}`),
   upload: (input: EvidenceUpload) => {
     const form = new FormData()
@@ -650,7 +658,7 @@ export const iqacApi = {
       mine: filters.mine ? "true" : undefined,
       overdue: filters.overdue ? "true" : undefined,
     })}`),
-  cqiCounts: () => json<CqiCounts>("/cqi/counts"),
+  cqiCounts: (departmentId?: string) => json<CqiCounts>(`/cqi/counts${query({ department_id: departmentId })}`),
   gapCandidates: () => json<PoGapRef[]>("/cqi/gap-candidates"),
   cqiItem: (id: string) => json<CqiItemDetail>(`/cqi/${id}`),
   raiseCqi: (body: CqiItemInput) => send<CqiItemDetail>("/cqi", "POST", body),

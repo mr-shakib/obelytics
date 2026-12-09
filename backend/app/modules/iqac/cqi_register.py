@@ -124,10 +124,11 @@ class CqiRegisterService:
         ]
         return await self._responses(access, items)
 
-    async def counts(self, access: IqacAccess) -> CqiCounts:
-        items = (await self.session.scalars(
-            select(CqiItem).where(CqiItem.organization_id == access.org_id)
-        )).all()
+    async def counts(self, access: IqacAccess, department_id: UUID | None = None) -> CqiCounts:
+        query = select(CqiItem).where(CqiItem.organization_id == access.org_id)
+        if department_id:
+            query = query.where(CqiItem.department_id == department_id)
+        items = (await self.session.scalars(query)).all()
         counts = CqiCounts(total=len(items))
         today = _today()
         for i in items:
@@ -141,6 +142,7 @@ class CqiRegisterService:
                 AuditLog.organization_id == access.org_id,
                 AuditLog.entity_type == _ITEM,
                 AuditLog.action == "IQAC_CQI_NOT_EFFECTIVE",
+                *([AuditLog.entity_id.in_([i.id for i in items])] if department_id else []),
             )
         ) or 0
         return counts

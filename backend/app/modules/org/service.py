@@ -1,6 +1,7 @@
 from datetime import date, datetime, timezone
 from uuid import UUID
 
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.org.exceptions import (
@@ -8,17 +9,23 @@ from app.modules.org.exceptions import (
     DepartmentHasDependentDataError,
     DepartmentNotFoundError,
     DepartmentShortNameConflictError,
+    FacultyArchivedError,
+    FacultyHasDepartmentsError,
+    FacultyNotFoundError,
+    FacultyShortNameConflictError,
     OrgNotFoundError,
     ProgramAcronymConflictError,
     ProgramArchivedError,
     ProgramHasDependentDataError,
     ProgramNotFoundError,
 )
-from app.modules.org.models import Department, Program
+from app.modules.org.models import Department, Faculty, Program
 from app.modules.org.repository import DepartmentRepository, OrgRepository, ProgramRepository
 from app.modules.org.schemas import (
     DepartmentCreate,
     DepartmentUpdate,
+    FacultyCreate,
+    FacultyUpdate,
     OrgUpdate,
     ProgramCreate,
     ProgramUpdate,
@@ -43,6 +50,87 @@ class OrgService:
         return await self._repo.update(org, data)
 
 
+class FacultyService:
+    """Faculties group an organization's departments."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def list_active(self, organization_id: UUID) -> list[Faculty]:
+        return list((await self._session.scalars(
+            select(Faculty)
+            .where(Faculty.organization_id == organization_id, Faculty.status == "ACTIVE")
+            .order_by(Faculty.order_index, Faculty.name)
+        )).all())
+
+    async def department_counts(self, organization_id: UUID) -> dict[UUID, int]:
+        rows = await self._session.execute(
+            select(Department.faculty_id, func.count(Department.id))
+            .where(Department.organization_id == organization_id,
+                   Department.status == "ACTIVE", Department.faculty_id.is_not(None))
+            .group_by(Department.faculty_id)
+        )
+        return dict(rows.all())
+
+    async def get(self, faculty_id: UUID, organization_id: UUID) -> Faculty:
+        faculty = await self._session.get(Faculty, faculty_id)
+        if faculty is None or faculty.organization_id != organization_id:
+            raise FacultyNotFoundError()
+        return faculty
+
+    async def get_active(self, faculty_id: UUID, organization_id: UUID) -> Faculty:
+        faculty = await self.get(faculty_id, organization_id)
+        if faculty.status != "ACTIVE":
+            raise FacultyArchivedError()
+        return faculty
+
+    async def _short_name_free(self, short_name: str, organization_id: UUID) -> None:
+        taken = await self._session.scalar(
+            select(Faculty.id).where(
+                Faculty.organization_id == organization_id, Faculty.status == "ACTIVE",
+                func.lower(Faculty.short_name) == short_name.lower(),
+            )
+        )
+        if taken:
+            raise FacultyShortNameConflictError()
+
+    async def create(self, body: FacultyCreate, organization_id: UUID) -> Faculty:
+        await self._short_name_free(body.short_name, organization_id)
+        faculty = Faculty(
+            organization_id=organization_id, name=body.name.strip(),
+            short_name=body.short_name.strip(), description=body.description,
+            order_index=body.order_index,
+        )
+        self._session.add(faculty)
+        await self._session.flush()
+        await self._session.refresh(faculty)
+        return faculty
+
+    async def update(self, faculty_id: UUID, body: FacultyUpdate, organization_id: UUID) -> Faculty:
+        faculty = await self.get_active(faculty_id, organization_id)
+        data = body.model_dump(exclude_unset=True)
+        short_name = data.get("short_name")
+        if short_name and short_name.lower() != faculty.short_name.lower():
+            await self._short_name_free(short_name, organization_id)
+        for key, value in data.items():
+            if value is not None or key == "description":
+                setattr(faculty, key, value.strip() if isinstance(value, str) else value)
+        await self._session.flush()
+        await self._session.refresh(faculty)
+        return faculty
+
+    async def archive(self, faculty_id: UUID, organization_id: UUID) -> Faculty:
+        faculty = await self.get_active(faculty_id, organization_id)
+        count = (await self.department_counts(organization_id)).get(faculty.id, 0)
+        if count:
+            raise FacultyHasDepartmentsError(count)
+        faculty.status = "ARCHIVED"
+        faculty.archived_at = datetime.now(timezone.utc)
+        await self._session.flush()
+        await self._session.refresh(faculty)
+        return faculty
+
+
 class DepartmentService:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
@@ -61,8 +149,11 @@ class DepartmentService:
         existing = await self._repo.find_by_short_name(body.short_name, organization_id)
         if existing:
             raise DepartmentShortNameConflictError()
+        if body.faculty_id is not None:
+            await FacultyService(self._session).get_active(body.faculty_id, organization_id)
         dept = Department(
             organization_id=organization_id,
+            faculty_id=body.faculty_id,
             name=body.name,
             short_name=body.short_name,
             year_established=body.year_established,
@@ -83,6 +174,11 @@ class DepartmentService:
             conflict = await self._repo.find_by_short_name(data["short_name"], organization_id)
             if conflict:
                 raise DepartmentShortNameConflictError()
+        if "faculty_id" in body.model_fields_set:
+            # Explicit null takes the department out of its faculty.
+            if body.faculty_id is not None and body.faculty_id != dept.faculty_id:
+                await FacultyService(self._session).get_active(body.faculty_id, organization_id)
+            dept.faculty_id = body.faculty_id
         return await self._repo.update(dept, data)
 
     async def archive(self, dept_id: UUID, organization_id: UUID) -> Department:
@@ -171,6 +267,7 @@ class ProgramService:
             study_mode=body.study_mode,
             description=body.description,
             po_version_id=body.po_version_id,
+            is_engineering=body.is_engineering,
         )
         result = await self._repo.create(program)
         if body.po_version_id:

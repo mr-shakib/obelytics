@@ -27,6 +27,9 @@ from app.modules.org.schemas import (
     DepartmentHeadInfo,
     DepartmentResponse,
     DepartmentUpdate,
+    FacultyCreate,
+    FacultyResponse,
+    FacultyUpdate,
     OrgResponse,
     OrgUpdate,
     ProgramCoordinatorHistoryEntry,
@@ -35,7 +38,7 @@ from app.modules.org.schemas import (
     ProgramResponse,
     ProgramUpdate,
 )
-from app.modules.org.service import DepartmentService, OrgService, ProgramService
+from app.modules.org.service import DepartmentService, FacultyService, OrgService, ProgramService
 
 router = APIRouter(tags=["Organization"])
 
@@ -205,6 +208,74 @@ async def upload_organization_logo(
         except Exception:
             pass  # best-effort cleanup of the orphaned asset; the new upload already succeeded
     return await _org_response(org)
+
+
+# ── Faculties ─────────────────────────────────────────────────────────────────
+
+_FacultyReader = Annotated[
+    PermissionManifestResponse,
+    Depends(require_any_permission("department.create", "department.update")),
+]
+_FacultyEditor = Annotated[PermissionManifestResponse, Depends(require_permission("department.create"))]
+
+
+async def _faculty_response(faculty, db: AsyncSession, count: int | None = None) -> FacultyResponse:
+    response = FacultyResponse.model_validate(faculty)
+    if count is None:
+        counts = await FacultyService(db).department_counts(faculty.organization_id)
+        count = counts.get(faculty.id, 0)
+    response.department_count = count
+    return response
+
+
+@router.get("/faculties", response_model=list[FacultyResponse])
+async def list_faculties(
+    _: _FacultyReader,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """The organization's active faculties, each with its number of active departments."""
+    svc = FacultyService(db)
+    counts = await svc.department_counts(current_user.organization_id)
+    return [
+        await _faculty_response(f, db, counts.get(f.id, 0))
+        for f in await svc.list_active(current_user.organization_id)
+    ]
+
+
+@router.post("/faculties", response_model=FacultyResponse, status_code=status.HTTP_201_CREATED)
+async def create_faculty(
+    body: FacultyCreate,
+    _: _FacultyEditor,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    faculty = await FacultyService(db).create(body, current_user.organization_id)
+    return await _faculty_response(faculty, db, 0)
+
+
+@router.patch("/faculties/{faculty_id}", response_model=FacultyResponse)
+async def update_faculty(
+    faculty_id: UUID,
+    body: FacultyUpdate,
+    _: _FacultyEditor,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    faculty = await FacultyService(db).update(faculty_id, body, current_user.organization_id)
+    return await _faculty_response(faculty, db)
+
+
+@router.post("/faculties/{faculty_id}/archive", response_model=FacultyResponse)
+async def archive_faculty(
+    faculty_id: UUID,
+    _: _FacultyEditor,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Archive a faculty that no longer has active departments."""
+    faculty = await FacultyService(db).archive(faculty_id, current_user.organization_id)
+    return await _faculty_response(faculty, db, 0)
 
 
 # ── Departments ───────────────────────────────────────────────────────────────

@@ -7,7 +7,7 @@ from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import storage
@@ -15,7 +15,7 @@ from app.core.config import settings
 from app.modules.audit.models import AuditLog
 from app.modules.audit.writer import write_audit_log
 from app.modules.iam.models import User
-from app.modules.iqac import bac
+from app.modules.iqac import bac, baete
 from app.modules.iqac.access import IqacAccess
 from app.modules.iqac.exceptions import (
     ConflictError,
@@ -38,6 +38,7 @@ from app.modules.iqac.schemas import (
     CriterionCreate,
     CriterionResponse,
     CriterionUpdate,
+    DepartmentOption,
     DownloadLink,
     EvidenceCounts,
     EvidenceDetail,
@@ -55,7 +56,7 @@ from app.modules.iqac.schemas import (
     StandardUpdate,
 )
 from app.modules.iqac.workplan import planned_by_criterion
-from app.modules.org.models import Department
+from app.modules.org.models import Department, Faculty
 
 MAX_FILE_BYTES = 10 * 1024 * 1024  # Cloudinary's limit for raw files on the free plan
 ALLOWED_EXTENSIONS = {
@@ -95,6 +96,19 @@ def coverage_status(counts: CoverageCounts, min_evidence: int) -> str:
     return "MISSING"
 
 
+def count_document(n: CoverageCounts, doc_status: str, valid_until: date | None, today: date) -> None:
+    """Add one linked document to a criterion's counts."""
+    if doc_status == "VERIFIED":
+        if valid_until is not None and valid_until < today:
+            n.expired += 1
+        else:
+            n.verified += 1
+    elif doc_status == "PENDING_REVIEW":
+        n.pending += 1
+    else:
+        n.rejected += 1
+
+
 def _order_key(code: str) -> tuple:
     """'10-2' sorts after '9-4' and '1-10' after '1-9'."""
     return tuple(int(p) if p.isdigit() else p for p in code.replace(".", "-").split("-"))
@@ -104,12 +118,23 @@ class IqacService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def departments(self, access: IqacAccess) -> list[Department]:
-        return list((await self.session.scalars(
-            select(Department)
+    async def departments(self, access: IqacAccess) -> list[DepartmentOption]:
+        """Active departments with their (active) faculty, in faculty order then by name;
+        departments without a faculty come last."""
+        rows = (await self.session.execute(
+            select(Department, Faculty)
+            .outerjoin(Faculty, and_(Faculty.id == Department.faculty_id, Faculty.status == "ACTIVE"))
             .where(Department.organization_id == access.org_id, Department.status == "ACTIVE")
-            .order_by(Department.name)
-        )).all())
+            .order_by(Faculty.id.is_(None), Faculty.order_index, Faculty.name, Department.name)
+        )).all()
+        return [
+            DepartmentOption(
+                id=d.id, name=d.name, short_name=d.short_name,
+                faculty_id=f.id if f else None, faculty_name=f.name if f else None,
+                faculty_short_name=f.short_name if f else None,
+            )
+            for d, f in rows
+        ]
 
     # ── Frameworks ───────────────────────────────────────────────────────────
 
@@ -203,16 +228,7 @@ class IqacService:
         today = _today()
         counts: dict[UUID, CoverageCounts] = defaultdict(CoverageCounts)
         for criterion_id, doc_status, valid_until in (await self.session.execute(query)).all():
-            n = counts[criterion_id]
-            if doc_status == "VERIFIED":
-                if valid_until is not None and valid_until < today:
-                    n.expired += 1
-                else:
-                    n.verified += 1
-            elif doc_status == "PENDING_REVIEW":
-                n.pending += 1
-            else:
-                n.rejected += 1
+            count_document(counts[criterion_id], doc_status, valid_until, today)
         return counts
 
     async def _framework(self, access: IqacAccess, framework_id: UUID) -> QualityFramework:
@@ -222,19 +238,26 @@ class IqacService:
         return fw
 
     async def install_bac(self, access: IqacAccess) -> FrameworkDetail:
+        return await self.install_template(access, bac)
+
+    async def install_baete(self, access: IqacAccess) -> FrameworkDetail:
+        return await self.install_template(access, baete)
+
+    async def install_template(self, access: IqacAccess, template) -> FrameworkDetail:
+        """Install a built-in framework template (BAC or BAETE) for the organization, once."""
         exists = await self.session.scalar(
             select(QualityFramework.id).where(
                 QualityFramework.organization_id == access.org_id,
-                QualityFramework.code == bac.CODE,
+                QualityFramework.code == template.CODE,
             )
         )
         if exists:
-            raise ConflictError("The BAC framework is already installed")
-        fw = await install_bac_framework(self.session, access.org_id)
+            raise ConflictError(f"The {template.CODE} framework is already installed")
+        fw = await install_template_framework(self.session, access.org_id, template)
         write_audit_log(
             self.session, entity_type=_FRAMEWORK_ENTITY, entity_id=fw.id,
             action="IQAC_FRAMEWORK_INSTALLED", org_id=access.org_id,
-            actor_user_id=access.user_id, extra={"code": bac.CODE},
+            actor_user_id=access.user_id, extra={"code": template.CODE},
         )
         await self.session.commit()
         return await self.framework_detail(access, fw.id)
@@ -473,12 +496,13 @@ class IqacService:
         )).all()
         return await self._responses(access, list(docs))
 
-    async def counts(self, access: IqacAccess) -> EvidenceCounts:
-        rows = (await self.session.execute(
-            select(EvidenceDocument.status, EvidenceDocument.valid_until).where(
-                access.visible(), EvidenceDocument.archived_at.is_(None)
-            )
-        )).all()
+    async def counts(self, access: IqacAccess, department_id: UUID | None = None) -> EvidenceCounts:
+        query = select(EvidenceDocument.status, EvidenceDocument.valid_until).where(
+            access.visible(), EvidenceDocument.archived_at.is_(None)
+        )
+        if department_id:
+            query = query.where(EvidenceDocument.department_id == department_id)
+        rows = (await self.session.execute(query)).all()
         today = _today()
         states = [expiry_state(v, today) for _, v in rows]
         return EvidenceCounts(
@@ -912,12 +936,19 @@ class IqacService:
 
 async def install_bac_framework(session: AsyncSession, org_id: UUID) -> QualityFramework:
     """Add the BAC template's standards and criteria to an organization. Caller commits."""
+    return await install_template_framework(session, org_id, bac)
+
+
+async def install_template_framework(session: AsyncSession, org_id: UUID, template) -> QualityFramework:
+    """Add a template's (`bac` or `baete`) standards and criteria to an organization.
+    Caller commits."""
     fw = QualityFramework(
-        organization_id=org_id, code=bac.CODE, name=bac.NAME, description=bac.DESCRIPTION
+        organization_id=org_id, code=template.CODE, name=template.NAME,
+        description=template.DESCRIPTION,
     )
     session.add(fw)
     await session.flush()
-    for s_index, standard in enumerate(bac.STANDARDS, start=1):
+    for s_index, standard in enumerate(template.STANDARDS, start=1):
         std = QualityStandard(
             organization_id=org_id, framework_id=fw.id, code=standard.code,
             title=standard.title, order_index=s_index,

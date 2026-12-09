@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { MultiCombobox } from "@/components/ui/multi-combobox"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { DepartmentPicker } from "@/components/iqac/department-picker"
 import { Textarea } from "@/components/ui/textarea"
 import { DOCUMENT_TYPE_LABELS, iqacApi, type EvidenceDetail } from "@/lib/api/iqac"
 import { criterionOptions, iqacKeys, useAllFrameworkDetails, useIqacDepartments, useIqacMe } from "./use-iqac"
@@ -37,11 +38,15 @@ interface Props {
   label?: string
   size?: "sm" | "default"
   variant?: "default" | "outline"
+  /** The department to file under at first, e.g. when uploading from a department's page. */
+  departmentId?: string
   onUploaded?: (doc: EvidenceDetail) => void
 }
 
 /** Upload a document to the evidence repository and link it to the criteria it supports. */
-export function EvidenceUploadDialog({ criterionIds = [], label = "Upload evidence", size = "sm", variant = "default", onUploaded }: Props) {
+export function EvidenceUploadDialog({
+  criterionIds = [], label = "Upload evidence", size = "sm", variant = "default", departmentId: initialDepartment, onUploaded,
+}: Props) {
   const qc = useQueryClient()
   const { data: me } = useIqacMe()
   const { data: departments = [] } = useIqacDepartments()
@@ -52,7 +57,7 @@ export function EvidenceUploadDialog({ criterionIds = [], label = "Upload eviden
   const [file, setFile] = useState<File | null>(null)
   const [title, setTitle] = useState("")
   const [type, setType] = useState("POLICY")
-  const [departmentId, setDepartmentId] = useState(NO_DEPARTMENT)
+  const [departmentId, setDepartmentId] = useState(initialDepartment ?? NO_DEPARTMENT)
   const [academicYear, setAcademicYear] = useState(currentAcademicYear)
   const [validUntil, setValidUntil] = useState("")
   const [description, setDescription] = useState("")
@@ -65,7 +70,7 @@ export function EvidenceUploadDialog({ criterionIds = [], label = "Upload eviden
     setFile(null)
     setTitle("")
     setType("POLICY")
-    setDepartmentId(NO_DEPARTMENT)
+    setDepartmentId(initialDepartment ?? NO_DEPARTMENT)
     setAcademicYear(currentAcademicYear())
     setValidUntil("")
     setDescription("")
@@ -163,21 +168,7 @@ export function EvidenceUploadDialog({ criterionIds = [], label = "Upload eviden
             <div className="space-y-1.5">
               <Label>Department</Label>
               {me.can_review ? (
-                <Select value={departmentId} onValueChange={(v) => v && setDepartmentId(v as string)}>
-                  <SelectTrigger className="w-full">
-                    <SelectValue>
-                      {departmentId === NO_DEPARTMENT
-                        ? "Institution-wide"
-                        : departments.find((d) => d.id === departmentId)?.name}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={NO_DEPARTMENT}>Institution-wide</SelectItem>
-                    {departments.map((d) => (
-                      <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <DepartmentPicker value={departmentId} onChange={setDepartmentId} allValue={NO_DEPARTMENT} allLabel="Institution-wide" className="w-full" />
               ) : (
                 <p className="flex h-8 items-center text-sm text-muted-foreground">
                   {ownDepartment?.name ?? "Institution-wide"}

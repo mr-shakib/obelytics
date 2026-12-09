@@ -5,16 +5,17 @@ import { useRouter } from "next/navigation"
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { AlertCircle, ListChecks, Search } from "lucide-react"
-import { PageHeader } from "@/components/shared/page-header"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { DepartmentPicker } from "@/components/iqac/department-picker"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { EVIDENCE_STATUS_META, EvidenceStatusBadge, ExpiryBadge, formatDate } from "@/components/iqac/badges"
 import { EvidenceUploadDialog } from "@/components/iqac/evidence-upload-dialog"
-import { iqacKeys, useIqacDepartments } from "@/components/iqac/use-iqac"
+import { SectionHeader, type DepartmentScope } from "@/components/iqac/structure"
+import { iqacKeys, useIqacMe } from "@/components/iqac/use-iqac"
 import {
   DOCUMENT_TYPE_LABELS,
   iqacApi,
@@ -28,13 +29,17 @@ const ALL = "__all__"
 
 type Tile = { key: string; label: string; value: number; filter: Partial<EvidenceFilters>; tone?: string }
 
-/** Every evidence document the user may see, with review status and expiry. */
-export function EvidenceVaultClient() {
+/**
+ * Every evidence document the user may see, with review status and expiry. With `scope`,
+ * one department's own documents, inside its department page.
+ */
+export function EvidenceVaultClient({ scope }: { scope?: DepartmentScope } = {}) {
   const router = useRouter()
-  const { data: departments = [] } = useIqacDepartments()
+  const { data: me } = useIqacMe()
   const [status, setStatus] = useState<EvidenceStatus | undefined>()
   const [expiry, setExpiry] = useState<ExpiryState | undefined>()
-  const [departmentId, setDepartmentId] = useState(ALL)
+  const [pickedDepartment, setDepartmentId] = useState(ALL)
+  const departmentId = scope?.departmentId ?? pickedDepartment
   const [documentType, setDocumentType] = useState(ALL)
   const [search, setSearch] = useState("")
 
@@ -49,7 +54,14 @@ export function EvidenceVaultClient() {
     queryKey: iqacKeys.evidence(filters),
     queryFn: () => iqacApi.evidence(filters),
   })
-  const { data: counts } = useQuery({ queryKey: iqacKeys.counts, queryFn: iqacApi.counts })
+  const { data: counts } = useQuery({
+    queryKey: iqacKeys.counts(scope?.departmentId),
+    queryFn: () => iqacApi.counts(scope?.departmentId),
+  })
+  // Only reviewers choose a department when uploading; anyone else's upload is filed under their own.
+  const canUpload = !!me && (scope
+    ? me.can_review || (me.can_upload && me.department_id === scope.departmentId)
+    : me.can_upload)
 
   const tiles: Tile[] = counts
     ? [
@@ -65,15 +77,21 @@ export function EvidenceVaultClient() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
+      <SectionHeader
+        scoped={!!scope}
         title="Evidence Vault"
-        description="Quality evidence from every department: uploaded once, versioned, reviewed by the IQAC and linked to the criteria it supports."
+        description={scope
+          ? "This department's own documents. Institution-wide documents also count toward its readiness; they are in the institution's Evidence Vault."
+          : "Quality evidence from every department: uploaded once, versioned, reviewed by the IQAC and linked to the criteria it supports."}
         actions={
           <>
-            <Link href="/iqac/standards">
+            <Link href={scope?.basePath ?? "/iqac/standards"}>
               <Button size="sm" variant="outline"><ListChecks /> Standards</Button>
             </Link>
-            <EvidenceUploadDialog onUploaded={(doc) => router.push(`/iqac/evidence/${doc.id}`)} />
+            {(canUpload || !scope) && (
+              <EvidenceUploadDialog departmentId={scope?.departmentId}
+                onUploaded={(doc) => router.push(`/iqac/evidence/${doc.id}`)} />
+            )}
           </>
         }
       />
@@ -113,17 +131,9 @@ export function EvidenceVaultClient() {
             ))}
           </SelectContent>
         </Select>
-        <Select value={departmentId} onValueChange={(v) => v && setDepartmentId(v as string)}>
-          <SelectTrigger className="w-56">
-            <SelectValue>{departmentId === ALL ? "Every department" : departments.find((d) => d.id === departmentId)?.name}</SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ALL}>Every department</SelectItem>
-            {departments.map((d) => (
-              <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        {!scope && (
+          <DepartmentPicker value={departmentId} onChange={setDepartmentId} allValue={ALL} allLabel="Every department" className="w-56" />
+        )}
         <Select value={documentType} onValueChange={(v) => v && setDocumentType(v as string)}>
           <SelectTrigger className="w-40">
             <SelectValue>{documentType === ALL ? "Any type" : DOCUMENT_TYPE_LABELS[documentType]}</SelectValue>
@@ -149,7 +159,7 @@ export function EvidenceVaultClient() {
             <TableHeader>
               <TableRow>
                 <TableHead>Document</TableHead>
-                <TableHead className="hidden md:table-cell">Department</TableHead>
+                {!scope && <TableHead className="hidden md:table-cell">Department</TableHead>}
                 <TableHead className="hidden lg:table-cell">Criteria</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="hidden sm:table-cell text-right">Updated</TableHead>
@@ -158,11 +168,11 @@ export function EvidenceVaultClient() {
             <TableBody>
               {isLoading ? (
                 <TableRow>
-                  <TableCell colSpan={5}><div className="h-10 animate-pulse rounded bg-muted" /></TableCell>
+                  <TableCell colSpan={scope ? 4 : 5}><div className="h-10 animate-pulse rounded bg-muted" /></TableCell>
                 </TableRow>
               ) : docs.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={5} className="py-10 text-center text-sm text-muted-foreground">
+                  <TableCell colSpan={scope ? 4 : 5} className="py-10 text-center text-sm text-muted-foreground">
                     No documents match these filters.
                   </TableCell>
                 </TableRow>
@@ -182,7 +192,9 @@ export function EvidenceVaultClient() {
                         {doc.academic_year ? ` · ${doc.academic_year}` : ""} · v{doc.current_version}
                       </p>
                     </TableCell>
-                    <TableCell className="hidden md:table-cell text-sm">{doc.department_name ?? "Institution-wide"}</TableCell>
+                    {!scope && (
+                      <TableCell className="hidden md:table-cell text-sm">{doc.department_name ?? "Institution-wide"}</TableCell>
+                    )}
                     <TableCell className="hidden lg:table-cell">
                       {doc.criteria.length === 0 ? (
                         <span className="text-xs text-amber-700 dark:text-amber-400">Not linked</span>

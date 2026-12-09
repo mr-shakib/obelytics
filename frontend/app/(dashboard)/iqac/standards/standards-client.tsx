@@ -3,142 +3,25 @@
 import Link from "next/link"
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { AlertCircle, ChevronRight, FileText, Library, Loader2, Pencil } from "lucide-react"
+import { AlertCircle, FileText, Library, Loader2, Pencil } from "lucide-react"
 import { toast } from "sonner"
 import { PageHeader } from "@/components/shared/page-header"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { cn } from "@/lib/utils"
+import { DepartmentPicker } from "@/components/iqac/department-picker"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { Textarea } from "@/components/ui/textarea"
 import { ActivityStatusBadge, COVERAGE_META, CoverageBadge, EvidenceStatusBadge, ExpiryBadge, formatDate } from "@/components/iqac/badges"
 import { EvidenceUploadDialog } from "@/components/iqac/evidence-upload-dialog"
-import { iqacKeys, useIqacDepartments, useIqacMe } from "@/components/iqac/use-iqac"
-import { iqacApi, type CoverageStatus, type FrameworkDetail, type IqacCriterion, type IqacStandard } from "@/lib/api/iqac"
-import { cn } from "@/lib/utils"
+import { ReadinessCard, StandardCard } from "@/components/iqac/framework-view"
+import { Card, CardContent } from "@/components/ui/card"
+import { iqacKeys, useIqacMe } from "@/components/iqac/use-iqac"
+import { iqacApi, type IqacCriterion, type IqacStandard } from "@/lib/api/iqac"
 
 const ALL = "__all__"
-const ORDER: CoverageStatus[] = ["MET", "PARTIAL", "PENDING", "EXPIRED", "MISSING"]
-const BAR: Record<CoverageStatus, string> = {
-  MET: "bg-emerald-500",
-  PARTIAL: "bg-amber-400",
-  PENDING: "bg-sky-500",
-  EXPIRED: "bg-amber-600",
-  MISSING: "bg-red-400",
-}
-
-function coverageTally(fw: FrameworkDetail): Record<CoverageStatus, number> {
-  return { MET: fw.met, PARTIAL: fw.partial, PENDING: fw.pending, EXPIRED: fw.expired, MISSING: fw.missing }
-}
-
-function ReadinessCard({ fw }: { fw: FrameworkDetail }) {
-  const tally = coverageTally(fw)
-  return (
-    <Card>
-      <CardContent className="flex flex-col gap-5 pt-6 md:flex-row md:items-center">
-        <div className="md:w-48 shrink-0">
-          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Evidence readiness</p>
-          <p className="mt-1 text-4xl font-semibold tabular-nums">{fw.readiness_pct}%</p>
-          <p className="text-sm text-muted-foreground">
-            {fw.met} of {fw.criteria} criteria met
-          </p>
-          {fw.unplanned_gaps > 0 && (
-            <Link href="/iqac/plan" className="mt-1 block text-xs text-amber-700 hover:underline dark:text-amber-400">
-              {fw.unplanned_gaps} gap{fw.unplanned_gaps === 1 ? "" : "s"} with no activity planned
-            </Link>
-          )}
-        </div>
-        <div className="flex-1 space-y-3">
-          <div className="flex h-3 w-full overflow-hidden rounded-full bg-muted">
-            {ORDER.map((s) =>
-              tally[s] ? (
-                <div
-                  key={s}
-                  className={BAR[s]}
-                  style={{ width: `${(100 * tally[s]) / Math.max(fw.criteria, 1)}%` }}
-                  title={`${COVERAGE_META[s].label}: ${tally[s]}`}
-                />
-              ) : null,
-            )}
-          </div>
-          <div className="flex flex-wrap gap-x-5 gap-y-1.5 text-sm">
-            {ORDER.map((s) => (
-              <span key={s} className="flex items-center gap-1.5">
-                <span className={cn("h-2.5 w-2.5 rounded-full", BAR[s])} />
-                {COVERAGE_META[s].label}
-                <span className="font-medium tabular-nums">{tally[s]}</span>
-              </span>
-            ))}
-          </div>
-        </div>
-      </CardContent>
-    </Card>
-  )
-}
-
-function StandardCard({
-  standard,
-  onlyGaps,
-  onOpen,
-}: {
-  standard: IqacStandard
-  onlyGaps: boolean
-  onOpen: (c: IqacCriterion) => void
-}) {
-  const criteria = onlyGaps ? standard.criteria.filter((c) => c.coverage !== "MET") : standard.criteria
-  if (onlyGaps && criteria.length === 0) return null
-  const pct = standard.total ? (100 * standard.met) / standard.total : 0
-  return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between gap-4 space-y-0 pb-3">
-        <CardTitle className="text-base">
-          <span className="text-muted-foreground">Standard {standard.code}</span> · {standard.title}
-        </CardTitle>
-        <div className="flex items-center gap-3 shrink-0">
-          <div className="hidden h-1.5 w-24 overflow-hidden rounded-full bg-muted sm:block">
-            <div className="h-full bg-emerald-500" style={{ width: `${pct}%` }} />
-          </div>
-          <span className="text-sm tabular-nums text-muted-foreground">
-            {standard.met}/{standard.total} met
-          </span>
-        </div>
-      </CardHeader>
-      <CardContent className="p-0">
-        <ul className="divide-y border-t">
-          {criteria.map((c) => (
-            <li key={c.id}>
-              <button
-                type="button"
-                onClick={() => onOpen(c)}
-                className="flex w-full items-start gap-3 px-6 py-3 text-left hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-none"
-              >
-                <span className="w-12 shrink-0 pt-0.5 font-mono text-xs text-muted-foreground">{c.code}</span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm">{c.title}</span>
-                  {c.guidance && (
-                    <span className="mt-0.5 block text-xs text-muted-foreground">Evidence: {c.guidance}</span>
-                  )}
-                </span>
-                <span className="flex shrink-0 items-center gap-2">
-                  <span className="hidden text-xs tabular-nums text-muted-foreground sm:inline">
-                    {c.counts.verified}/{c.min_evidence} verified
-                    {c.counts.pending ? ` · ${c.counts.pending} in review` : ""}
-                    {c.coverage !== "MET" && c.planned ? ` · ${c.planned} planned` : ""}
-                  </span>
-                  <CoverageBadge status={c.coverage} />
-                  <ChevronRight className="h-4 w-4 text-muted-foreground" />
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </CardContent>
-    </Card>
-  )
-}
 
 function CriterionEditor({ criterion, onDone }: { criterion: IqacCriterion; onDone: () => void }) {
   const qc = useQueryClient()
@@ -331,7 +214,6 @@ function InstallBac() {
 /** The IQAC's view of a quality framework: which criteria have verified evidence. */
 export function StandardsClient() {
   const { data: me } = useIqacMe()
-  const { data: departments = [] } = useIqacDepartments()
   const [departmentId, setDepartmentId] = useState(ALL)
   const [chosenFramework, setChosenFramework] = useState<string | null>(null)
   const [onlyGaps, setOnlyGaps] = useState(false)
@@ -398,33 +280,29 @@ export function StandardsClient() {
             {frameworks.length > 1 && (
               <div className="space-y-1">
                 <Label className="text-xs text-muted-foreground">Framework</Label>
-                <Select value={frameworkId} onValueChange={(v) => v && setChosenFramework(v as string)}>
-                  <SelectTrigger className="w-64">
-                    <SelectValue>{frameworks.find((f) => f.id === frameworkId)?.name}</SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {frameworks.map((f) => (
-                      <SelectItem key={f.id} value={f.id}>{f.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <div role="group" aria-label="Framework" className="flex h-8 items-center gap-0.5 rounded-lg border bg-muted/40 p-0.5">
+                  {frameworks.map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      title={f.name}
+                      aria-pressed={f.id === frameworkId}
+                      onClick={() => setChosenFramework(f.id)}
+                      className={cn(
+                        "flex h-full items-center rounded-md px-3 text-sm font-medium text-muted-foreground transition-colors",
+                        "hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        f.id === frameworkId && "bg-background text-foreground shadow-sm",
+                      )}
+                    >
+                      {f.code}
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
             <div className="space-y-1">
               <Label className="text-xs text-muted-foreground">Department</Label>
-              <Select value={departmentId} onValueChange={(v) => v && setDepartmentId(v as string)}>
-                <SelectTrigger className="w-64">
-                  <SelectValue>
-                    {departmentId === ALL ? "Whole institution" : departments.find((d) => d.id === departmentId)?.name}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={ALL}>Whole institution</SelectItem>
-                  {departments.map((d) => (
-                    <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <DepartmentPicker value={departmentId} onChange={setDepartmentId} allValue={ALL} allLabel="Whole institution" className="w-64" />
             </div>
             <Button
               size="sm"

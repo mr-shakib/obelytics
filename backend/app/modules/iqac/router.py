@@ -60,6 +60,7 @@ from app.modules.iqac.schemas import (
     CqiReview,
     CriterionCreate,
     CriterionUpdate,
+    DepartmentAccreditation,
     DepartmentOption,
     DownloadLink,
     EvidenceCounts,
@@ -69,6 +70,8 @@ from app.modules.iqac.schemas import (
     EvidenceResponse,
     EvidenceUpdate,
     EvidenceVerify,
+    FacultyDetail,
+    FacultySummary,
     FrameworkCreate,
     FrameworkDetail,
     FrameworkSummary,
@@ -101,6 +104,7 @@ from app.modules.iqac.schemas import (
     SurveyUpdate,
 )
 from app.modules.iqac.service import MAX_FILE_BYTES, IqacService
+from app.modules.iqac.structure import StructureService
 from app.modules.iqac.surveys import SurveyService
 from app.modules.iqac.workplan import WorkPlanService
 
@@ -178,6 +182,28 @@ async def iqac_departments(access: _Reader, db: _Db):
     return await IqacService(db).departments(access)
 
 
+# ── Faculties and departments ─────────────────────────────────────────────────
+
+@router.get("/faculties", response_model=list[FacultySummary])
+async def list_faculties(access: _Reader, db: _Db):
+    """Every faculty with its BAETE and BAC readiness. Departments without a faculty are
+    listed together under the id "unassigned"."""
+    return await StructureService(db).faculties(access)
+
+
+@router.get("/faculties/{faculty_id}", response_model=FacultyDetail)
+async def get_faculty(faculty_id: str, access: _Reader, db: _Db):
+    """A faculty's departments, each with its programs and BAETE and BAC readiness."""
+    return await _call(StructureService(db).faculty(access, faculty_id))
+
+
+@router.get("/departments/{department_id}/accreditation", response_model=DepartmentAccreditation)
+async def get_department_accreditation(department_id: UUID, access: _Reader, db: _Db):
+    """A department's BAC standards and, for its engineering programs, BAETE criteria and
+    PO attainment, each criterion with the department's evidence coverage."""
+    return await _call(StructureService(db).department(access, department_id))
+
+
 # ── Frameworks ────────────────────────────────────────────────────────────────
 
 @router.get("/frameworks", response_model=list[FrameworkSummary])
@@ -189,6 +215,12 @@ async def list_frameworks(access: _Reader, db: _Db, department_id: UUID | None =
 async def install_bac(access: _Manager, db: _Db):
     """Install the BAC standards and criteria for this organization (once)."""
     return await _call(IqacService(db).install_bac(access))
+
+
+@router.post("/frameworks/baete", response_model=FrameworkDetail, status_code=201)
+async def install_baete(access: _Manager, db: _Db):
+    """Install the BAETE criteria (for engineering programs) for this organization (once)."""
+    return await _call(IqacService(db).install_baete(access))
 
 
 @router.post("/frameworks", response_model=FrameworkDetail, status_code=201)
@@ -261,8 +293,9 @@ async def list_evidence(
 
 
 @router.get("/evidence/counts", response_model=EvidenceCounts)
-async def evidence_counts(access: _Reader, db: _Db):
-    return await IqacService(db).counts(access)
+async def evidence_counts(access: _Reader, db: _Db, department_id: UUID | None = None):
+    """Document counts, for one department's own documents when `department_id` is given."""
+    return await IqacService(db).counts(access, department_id)
 
 
 @router.post("/evidence", response_model=EvidenceDetail, status_code=201)
@@ -495,8 +528,9 @@ async def list_cqi_items(
 
 
 @router.get("/cqi/counts", response_model=CqiCounts)
-async def cqi_counts(access: _Reader, db: _Db):
-    return await CqiRegisterService(db).counts(access)
+async def cqi_counts(access: _Reader, db: _Db, department_id: UUID | None = None):
+    """Register counts, for one department's items when `department_id` is given."""
+    return await CqiRegisterService(db).counts(access, department_id)
 
 
 @router.get("/cqi/gap-candidates", response_model=list[GapCandidate])

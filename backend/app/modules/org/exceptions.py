@@ -64,3 +64,30 @@ class ProgramHasDependentDataError(HTTPException):
             + ". Remove or reassign those first, or archive the program instead."
         )
         super().__init__(status_code=status.HTTP_409_CONFLICT, detail=detail)
+
+
+class FacultyNotFoundError(HTTPException):
+    def __init__(self):
+        super().__init__(status_code=status.HTTP_404_NOT_FOUND, detail="Faculty not found")
+
+
+class FacultyShortNameConflictError(HTTPException):
+    def __init__(self):
+        super().__init__(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A faculty with this short name already exists",
+        )
+
+
+class FacultyArchivedError(HTTPException):
+    def __init__(self):
+        super().__init__(status_code=status.HTTP_409_CONFLICT, detail="Faculty is archived")
+
+
+class FacultyHasDepartmentsError(HTTPException):
+    def __init__(self, count: int):
+        super().__init__(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"This faculty still has {count} active department(s). Move them to another "
+                   "faculty first.",
+        )

@@ -11,8 +11,9 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { MultiCombobox } from "@/components/ui/multi-combobox"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { DepartmentPicker } from "@/components/iqac/department-picker"
 import { Textarea } from "@/components/ui/textarea"
-import { criterionOptions, iqacKeys, useAllFrameworkDetails, useIqacDepartments } from "@/components/iqac/use-iqac"
+import { criterionOptions, iqacKeys, useAllFrameworkDetails } from "@/components/iqac/use-iqac"
 import {
   CQI_SOURCE_LABELS, iqacApi, type CqiItem, type CqiItemInput, type CqiSource, type PoGapRef,
 } from "@/lib/api/iqac"
@@ -32,6 +33,8 @@ interface Props {
   decision?: boolean
   /** Starting values, e.g. from a survey question that scored low. */
   preset?: { title: string; description?: string; source: CqiSource }
+  /** The department a new item starts with. */
+  defaultDepartmentId?: string
   saving: boolean
   onSave: (input: CqiItemInput) => void
 }
@@ -41,8 +44,7 @@ export function gapTitle(gap: PoGapRef) {
 }
 
 /** What needs improving, who owns it and which criteria it touches. */
-export function CqiItemFormDialog({ open, onOpenChange, item, gap, decision, preset, saving, onSave }: Props) {
-  const { data: departments = [] } = useIqacDepartments()
+export function CqiItemFormDialog({ open, onOpenChange, item, gap, decision, preset, defaultDepartmentId, saving, onSave }: Props) {
   const { data: people = [] } = useQuery({ queryKey: iqacKeys.people, queryFn: iqacApi.people, enabled: open })
   const { frameworks } = useAllFrameworkDetails()
 
@@ -52,7 +54,7 @@ export function CqiItemFormDialog({ open, onOpenChange, item, gap, decision, pre
       ?? (gap ? `Attainment ${gap.attainment_pct}% against a target of ${gap.threshold_pct}%.` : preset?.description ?? ""),
   )
   const [source, setSource] = useState<CqiSource>(item?.source ?? preset?.source ?? "AUDIT")
-  const [departmentId, setDepartmentId] = useState(item?.department_id ?? NONE)
+  const [departmentId, setDepartmentId] = useState(item ? item.department_id ?? NONE : defaultDepartmentId ?? NONE)
   const [ownerId, setOwnerId] = useState(item?.owner_user_id ?? NONE)
   const [dueDate, setDueDate] = useState(item?.due_date ?? "")
   const [criteria, setCriteria] = useState<string[]>(item?.criteria.map((c) => c.id) ?? [])
@@ -138,17 +140,7 @@ export function CqiItemFormDialog({ open, onOpenChange, item, gap, decision, pre
             </div>
             <div className="space-y-1.5">
               <Label>Department</Label>
-              <Select value={departmentId} onValueChange={(v) => v && setDepartmentId(v as string)}>
-                <SelectTrigger className="w-full">
-                  <SelectValue>
-                    {departmentId === NONE ? "Institution-wide" : departments.find((d) => d.id === departmentId)?.name}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={NONE}>Institution-wide</SelectItem>
-                  {departments.map((d) => <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>)}
-                </SelectContent>
-              </Select>
+              <DepartmentPicker value={departmentId} onChange={setDepartmentId} allValue={NONE} allLabel="Institution-wide" className="w-full" />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="cqi-due">Due <span className="font-normal text-muted-foreground">(optional)</span></Label>
